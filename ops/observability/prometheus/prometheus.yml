@@ -1,0 +1,47 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: jobradar-api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [api-server:8080]
+
+  - job_name: jobradar-scheduler
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [scheduler-worker:8080]
+
+  - job_name: jobradar-collector
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [collector-worker:8080]
+
+  - job_name: jobradar-processor
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [processing-worker:8080]
+
+  - job_name: jobradar-outbox
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [outbox-relay:8080]
+
+  - job_name: jobradar-notification
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [notification-worker:8080]
+
+  - job_name: jobradar-search
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [search-worker:8080]
+
+  - job_name: jobradar-analytics
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [analytics-worker:8080]
