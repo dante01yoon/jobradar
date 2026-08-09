@@ -21,7 +21,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
             "com.jobradar.scheduling",
             "com.jobradar.collection",
             "com.jobradar.posting",
-            "com.jobradar.subscription"
+            "com.jobradar.subscription",
+            "com.jobradar.notification"
         })
 class MySqlTestApplication {
 

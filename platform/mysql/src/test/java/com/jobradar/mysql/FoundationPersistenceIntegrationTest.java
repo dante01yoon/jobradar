@@ -21,6 +21,9 @@ import com.jobradar.identity.SecretCipher;
 import com.jobradar.identity.SecretValue;
 import com.jobradar.identity.UserStatus;
 import com.jobradar.identity.VerificationRateLimitedException;
+import com.jobradar.notification.NotificationCadence;
+import com.jobradar.notification.NotificationInboxService;
+import com.jobradar.notification.NotificationPlannerService;
 import com.jobradar.identity.UserAccount;
 import com.jobradar.identity.UserAccountRepository;
 import com.jobradar.identity.UserRole;
@@ -35,6 +38,7 @@ import com.jobradar.posting.JobPostingSource;
 import com.jobradar.posting.JobPostingSourceRepository;
 import com.jobradar.posting.JobPostingSourceStatus;
 import com.jobradar.posting.JobPostingStatus;
+import com.jobradar.posting.NormalizedPosting;
 import com.jobradar.posting.ProcessingIntakeOutcome;
 import com.jobradar.posting.ProcessingService;
 import com.jobradar.scheduling.CrawlRequestService;
@@ -148,8 +152,16 @@ class FoundationPersistenceIntegrationTest {
     @Autowired
     WatchSubscriptionService watchSubscriptionService;
 
+    @Autowired
+    NotificationPlannerService notificationPlannerService;
+
+    @Autowired
+    NotificationInboxService notificationInboxService;
+
     @BeforeEach
     void cleanDatabase() {
+        jdbcTemplate.update("DELETE FROM user_job_alerts");
+        jdbcTemplate.update("DELETE FROM notification_schedules");
         jdbcTemplate.update("DELETE FROM refresh_tokens");
         jdbcTemplate.update("DELETE FROM email_verifications");
         jdbcTemplate.update("DELETE FROM watch_subscriptions");
@@ -164,6 +176,103 @@ class FoundationPersistenceIntegrationTest {
         jdbcTemplate.update("DELETE FROM crawl_runs");
         jdbcTemplate.update("DELETE FROM job_sources");
         jdbcTemplate.update("DELETE FROM companies");
+    }
+
+    @Test
+    void notificationPlannerCreatesInboxAlertExactlyOnceAndRequestsImmediateDelivery() {
+        Company company = companyRepository.save(
+                Company.create("Alert " + UUID.randomUUID(), NOW));
+        UserAccount user = userAccountRepository.save(UserAccount.signup(
+                        "alert-" + UUID.randomUUID() + "@example.com",
+                        "$2a$test",
+                        UserRole.USER,
+                        NOW)
+                .verifyEmail(NOW));
+        watchSubscriptionService.create(
+                user.id(),
+                company.id(),
+                "Seoul",
+                2,
+                5,
+                java.util.Set.of("Backend"),
+                java.util.Set.of("Kafka"));
+        notificationInboxService.changeSchedule(user.id(), NotificationCadence.IMMEDIATE);
+        JobPosting posting = postingRepository.save(JobPosting.create(new NormalizedPosting(
+                company.id(),
+                "external-alert",
+                "source-alert",
+                "https://example.com/jobs/alert",
+                "Backend Engineer",
+                "Build Kafka platforms",
+                "Seoul",
+                3,
+                7,
+                "3+ years",
+                "FULL_TIME",
+                NOW,
+                NOW.plus(Duration.ofDays(30)),
+                "a".repeat(64),
+                "b".repeat(64)), NOW));
+        EventEnvelope event = postingEvent("posting.created.v1", posting, UUID.randomUUID());
+
+        var first = notificationPlannerService.plan(event);
+        var duplicate = notificationPlannerService.plan(event);
+
+        assertThat(first.duplicateEvent()).isFalse();
+        assertThat(first.alertsCreated()).isEqualTo(1);
+        assertThat(duplicate.duplicateEvent()).isTrue();
+        assertThat(notificationInboxService.alerts(user.id()))
+                .singleElement()
+                .satisfies(alert -> {
+                    assertThat(alert.sourceEventId()).isEqualTo(event.eventId());
+                    assertThat(alert.readAt()).isNull();
+                });
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM user_job_alerts", Long.class))
+                .isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'notification.requested.v1'",
+                        Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void separateClosedReopenedAndClosedEventsProduceSeparateAlerts() {
+        Company company = companyRepository.save(
+                Company.create("Lifecycle " + UUID.randomUUID(), NOW));
+        UserAccount user = userAccountRepository.save(UserAccount.signup(
+                        "lifecycle-" + UUID.randomUUID() + "@example.com",
+                        "$2a$test",
+                        UserRole.USER,
+                        NOW)
+                .verifyEmail(NOW));
+        watchSubscriptionService.create(
+                user.id(), company.id(), null, null, null, java.util.Set.of(), java.util.Set.of());
+        JobPosting posting = postingRepository.save(JobPosting.create(new NormalizedPosting(
+                company.id(),
+                "external-lifecycle",
+                "source-lifecycle",
+                "https://example.com/jobs/lifecycle",
+                "Platform Engineer",
+                "Build systems",
+                "Remote",
+                null,
+                null,
+                null,
+                "FULL_TIME",
+                NOW,
+                null,
+                "c".repeat(64),
+                "d".repeat(64)), NOW));
+
+        notificationPlannerService.plan(postingEvent("posting.closed.v1", posting, UUID.randomUUID()));
+        notificationPlannerService.plan(postingEvent("posting.reopened.v1", posting, UUID.randomUUID()));
+        notificationPlannerService.plan(postingEvent("posting.closed.v1", posting, UUID.randomUUID()));
+
+        assertThat(notificationInboxService.alerts(user.id()))
+                .extracting(com.jobradar.notification.UserJobAlert::eventType)
+                .containsExactlyInAnyOrder(
+                        "posting.closed.v1", "posting.reopened.v1", "posting.closed.v1");
     }
 
     @Test
@@ -813,6 +922,24 @@ class FoundationPersistenceIntegrationTest {
                 aggregateId,
                 aggregateVersion,
                 Map.of("crawlRunId", aggregateId));
+    }
+
+    private static EventEnvelope postingEvent(
+            String eventType, JobPosting posting, UUID eventId) {
+        return new EventEnvelope(
+                eventId,
+                eventType,
+                1,
+                NOW,
+                UUID.randomUUID(),
+                "JobPosting",
+                posting.id(),
+                posting.postingVersion(),
+                Map.of(
+                        "postingId", posting.id(),
+                        "companyId", posting.companyId(),
+                        "postingVersion", posting.postingVersion(),
+                        "status", eventType.contains("closed") ? "CLOSED" : "OPEN"));
     }
 
     private static class DelegatingOutboxRepository implements OutboxRepository {
