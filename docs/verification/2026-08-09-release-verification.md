@@ -4,7 +4,7 @@
 
 ## 결론
 
-설계의 MVP 인수 조건을 코드, 자동 테스트, live adapter 테스트와 전체 Docker Compose E2E로 검증했다. 로컬 전체 스택은 15개 서비스가 모두 healthy 상태로 기동했으며 관리자 인증부터 관심 조건, HTML 수집, MySQL staging/canonical 처리, Kafka 소비, 내부 알림함, Elasticsearch 검색까지 연결됐다.
+설계의 MVP 인수 조건을 코드, 자동 테스트, live adapter 테스트와 전체 Docker Compose E2E로 검증했다. 로컬 핵심 스택 14개 서비스와 선택형 Kibana가 모두 healthy 상태로 기동했으며 관리자 인증부터 관심 조건, HTML 수집, MySQL staging/canonical 처리, Kafka 소비, 내부 알림함, Elasticsearch 검색까지 연결됐다. 8GiB 이하 Docker Desktop에서도 재빌드 중 Elasticsearch가 메모리 경쟁으로 종료되지 않도록 Kibana는 핵심 스택 이후 시작하는 별도 `search-ui` 프로필로 분리했다.
 
 실제 SMTP와 Discord 계정은 제공되지 않아 외부 수신 성공 자체는 실행하지 않았다. 공급자 결과 분류, retry lease, `UNKNOWN` 비자동 재발송 규칙은 자동 테스트와 영속성 테스트로 검증했다. 이 항목은 배포 환경의 실제 자격 증명으로 별도 smoke test가 필요하다.
 
@@ -38,13 +38,15 @@ docker compose --profile apps --profile search --profile observability \
   up -d --build --wait
 ```
 
-- 결과: exit code 0
-- healthy: MySQL, Kafka, Redis, Elasticsearch, Kibana, API, scheduler, collector, processor, outbox relay, notification, search, analytics, Prometheus, Grafana
+- 결과: 핵심 스택 exit code 0, 이후 선택형 Kibana exit code 0
+- 핵심 healthy: MySQL, Kafka, Redis, Elasticsearch, API, scheduler, collector, processor, outbox relay, notification, search, analytics, Prometheus, Grafana
+- 선택형 healthy: Kibana
+- 추가 stress 검증: `search-ui`까지 포함한 15개 전체를 단일 `up -d --build --wait`로 재생성해 exit code 0, 100초 후에도 Elasticsearch·Kibana `healthy`와 `OOMKilled=false`
 - Prometheus active target 8개가 모두 `up`
 - API readiness `UP`, Kibana `available`, Grafana database `ok`
 - Flyway V1–V11 모두 성공
 
-8개 Java 프로세스는 각각 640MiB 상한과 60% heap 비율을 적용했다. Kafka는 1GiB 상한과 512MiB heap, Elasticsearch는 1.5GiB 상한/768MiB heap, Kibana는 1.125GiB 상한/768MiB V8 heap으로 전체 개발 스택 동시 기동을 확인했다.
+로컬 Compose의 8개 Java 프로세스는 각각 512MiB 상한, 192MiB heap, Serial GC와 128MiB metaspace 상한을 적용했다. 이미지 기본값은 cgroup 비율을 사용해 운영 자원에 맞게 확장된다. Kafka는 1GiB 상한과 512MiB heap, Elasticsearch는 1.5GiB 상한/512MiB heap, Kibana는 1GiB 상한/640MiB V8 heap으로 기동을 확인했다. 개발 환경에서 사용하지 않는 Elasticsearch ML과 GeoIP downloader를 비활성화하고, 핵심 스택과 선택형 검색 UI를 단계적으로 시작해 이미지 재빌드 순간의 메모리 경합을 피한다.
 
 ### 실제 비동기 E2E
 
@@ -64,7 +66,7 @@ elasticsearch_search_total=2
 
 | 인수 조건 | 검증 근거 | 상태 |
 |---|---|---|
-| 전체 인프라와 애플리케이션 기동 | 전체 profile `up -d --build --wait`, 15개 healthy | 통과 |
+| 전체 인프라와 애플리케이션 기동 | 핵심 profile 14개 healthy, 선택형 Kibana healthy | 통과 |
 | 공식 기업 3곳 실제 수집 | OpenAI·Linear·Cloudflare live adapter test | 통과 |
 | 반복 수집 시 공고·알림 중복 없음 | 3회 E2E 후 공고 2, 버전 `[1,1]`, 알림 2 | 통과 |
 | 여러 Scheduler의 중복 선점 방지 | MySQL concurrent scheduler lease test | 통과 |

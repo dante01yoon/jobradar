@@ -12,11 +12,18 @@ docker compose --profile apps --profile search --profile observability \
 docker compose --profile apps --profile search --profile observability ps
 ```
 
+Kibana가 필요하면 핵심 스택이 준비된 뒤 선택형 UI 프로필을 추가한다.
+
+```bash
+docker compose --profile search --profile search-ui up -d --wait kibana
+```
+
 정상 기준:
 
 - `mysql`, `kafka`, `redis`, `elasticsearch`가 `healthy`
 - API와 7개 워커가 `healthy`
-- `kibana`, `grafana`가 실행 중이고 `prometheus`가 `healthy`
+- `grafana`가 실행 중이고 `prometheus`가 `healthy`
+- 선택형 Kibana를 시작했다면 `kibana`가 `healthy`
 - API readiness가 `UP`
 - Flyway가 최신 migration까지 적용됨
 
@@ -185,6 +192,14 @@ docker compose --profile search restart search-worker
 
 cluster가 복구되지 않거나 index가 손실되면 6절의 관리자 재색인을 실행한다. 별도 검색 색인을 MySQL 원본보다 우선해 복원하지 않는다.
 
+exit code 137 또는 `OOMKilled=true`라면 먼저 선택형 Kibana와 이 Compose 프로젝트 밖의 불필요한 개발 컨테이너를 중지한다. Elasticsearch heap을 cgroup 상한과 같은 값으로 올리지 않는다. 기본 개발 설정은 512MiB heap과 1.5GiB 컨테이너 상한으로 native·mmap 영역을 남긴다.
+
+```bash
+docker inspect jobradar-elasticsearch-1 \
+  --format 'oom={{.State.OOMKilled}} exit={{.State.ExitCode}}'
+docker stats --no-stream
+```
+
 ### 알림 공급자
 
 SMTP/Discord가 명확한 실패를 반환하면 지수 backoff 대상이 되고 retry poller가 lease를 잡아 재시도한다. 전송 성공 여부가 불명확하면 `UNKNOWN`으로 남겨 자동 재발송하지 않는다. 운영자가 공급자 로그와 수신 결과를 확인한 후 수동 정책을 결정한다.
@@ -224,7 +239,7 @@ docker compose exec -T mysql sh -c \
 Spring Boot 앱은 graceful shutdown을 사용한다. 데이터 보존 종료:
 
 ```bash
-docker compose --profile apps --profile search --profile observability down
+docker compose --profile apps --profile search --profile search-ui --profile observability down
 ```
 
 운영 데이터가 있는 환경에서는 `down -v`, volume prune, Elasticsearch index 수동 삭제, MySQL database drop을 복구 계획 없이 실행하지 않는다.

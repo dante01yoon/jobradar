@@ -1,5 +1,8 @@
 name: jobradar
 
+x-app-jvm-environment: &app-jvm-environment
+  JAVA_TOOL_OPTIONS: -Xms32m -Xmx192m -XX:+UseSerialGC -XX:MaxMetaspaceSize=128m
+
 services:
   mysql:
     image: mysql:8.4.10
@@ -67,7 +70,9 @@ services:
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
-      ES_JAVA_OPTS: -Xms768m -Xmx768m
+      xpack.ml.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
     ports:
       - "9200:9200"
     volumes:
@@ -80,12 +85,12 @@ services:
       start_period: 45s
 
   kibana:
-    profiles: ["search"]
+    profiles: ["search-ui"]
     image: docker.elastic.co/kibana/kibana:9.4.2
-    mem_limit: 1152m
+    mem_limit: 1g
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
-      NODE_OPTIONS: --max-old-space-size=768
+      NODE_OPTIONS: --max-old-space-size=640
     ports:
       - "5601:5601"
     depends_on:
@@ -100,12 +105,13 @@ services:
 
   api-server:
     profiles: ["apps"]
-    mem_limit: 640m
+    mem_limit: 512m
     build:
       context: .
       args:
         APP_MODULE: api-server
     environment:
+      <<: *app-jvm-environment
       DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
       DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
@@ -133,12 +139,13 @@ services:
 
   scheduler-worker:
     profiles: ["apps"]
-    mem_limit: 640m
+    mem_limit: 512m
     build:
       context: .
       args:
         APP_MODULE: scheduler-worker
     environment:
+      <<: *app-jvm-environment
       DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
       DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
@@ -155,12 +162,13 @@ services:
 
   collector-worker:
     profiles: ["apps"]
-    mem_limit: 640m
+    mem_limit: 512m
     build:
       context: .
       args:
         APP_MODULE: collector-worker
     environment:
+      <<: *app-jvm-environment
       DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
       DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
@@ -184,12 +192,13 @@ services:
 
   processing-worker:
     profiles: ["apps"]
-    mem_limit: 640m
+    mem_limit: 512m
     build:
       context: .
       args:
         APP_MODULE: processing-worker
     environment:
+      <<: *app-jvm-environment
       DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
       DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
@@ -209,12 +218,13 @@ services:
 
   outbox-relay:
     profiles: ["apps"]
-    mem_limit: 640m
+    mem_limit: 512m
     build:
       context: .
       args:
         APP_MODULE: outbox-relay
     environment:
+      <<: *app-jvm-environment
       DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
       DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
@@ -234,12 +244,13 @@ services:
 
   notification-worker:
     profiles: ["apps"]
-    mem_limit: 640m
+    mem_limit: 512m
     build:
       context: .
       args:
         APP_MODULE: notification-worker
     environment:
+      <<: *app-jvm-environment
       DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
       DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
@@ -266,12 +277,13 @@ services:
 
   search-worker:
     profiles: ["search"]
-    mem_limit: 640m
+    mem_limit: 512m
     build:
       context: .
       args:
         APP_MODULE: search-worker
     environment:
+      <<: *app-jvm-environment
       DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
       DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
@@ -294,12 +306,13 @@ services:
 
   analytics-worker:
     profiles: ["apps"]
-    mem_limit: 640m
+    mem_limit: 512m
     build:
       context: .
       args:
         APP_MODULE: analytics-worker
     environment:
+      <<: *app-jvm-environment
       DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
       DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
@@ -354,6 +367,11 @@ services:
     depends_on:
       prometheus:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "--quiet", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
 volumes:
   mysql-data:

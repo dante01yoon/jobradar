@@ -80,11 +80,17 @@ docker compose --profile apps --profile search --profile observability \
 docker compose --profile apps --profile search --profile observability ps
 ```
 
+Kibana는 검색 처리에 필수인 서비스가 아니며 메모리를 많이 사용하므로 별도 프로필로 시작한다. Docker Desktop 메모리가 8GiB 이하라면 위 핵심 스택이 모두 healthy가 된 뒤 실행하는 것을 권장한다.
+
+```bash
+docker compose --profile search --profile search-ui up -d --wait kibana
+```
+
 | 서비스 | 주소 |
 |---|---|
 | API / health | `http://localhost:8080` / `/actuator/health` |
 | Elasticsearch | `http://localhost:9200` |
-| Kibana | `http://localhost:5601` |
+| Kibana (선택) | `http://localhost:5601` |
 | Prometheus | `http://localhost:9090` |
 | Grafana | `http://localhost:3000` |
 
@@ -99,7 +105,7 @@ docker compose up -d --wait mysql kafka redis
 정상 종료는 데이터를 보존한다.
 
 ```bash
-docker compose --profile apps --profile search --profile observability down
+docker compose --profile apps --profile search --profile search-ui --profile observability down
 ```
 
 `docker compose down -v`는 MySQL·Elasticsearch·Redis·Prometheus·Grafana 데이터를 복구할 수 없게 삭제하므로 초기화가 명확히 필요할 때만 사용한다.
