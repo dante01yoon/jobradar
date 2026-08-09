@@ -3,11 +3,11 @@ package com.jobradar.mysql.deadletter;
 import com.jobradar.deadletter.DeadLetterEvent;
 import com.jobradar.deadletter.DeadLetterRepository;
 import com.jobradar.deadletter.DeadLetterStatus;
+import com.jobradar.mysql.UtcDateTimes;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -54,7 +54,7 @@ public class DeadLetterPersistenceAdapter implements DeadLetterRepository {
                     statement.setString(8, event.exceptionClass());
                     statement.setString(9, event.failureMessage());
                     statement.setInt(10, event.retryCount());
-                    statement.setTimestamp(11, Timestamp.from(event.createdAt()));
+                    UtcDateTimes.set(statement, 11, event.createdAt());
                     return statement;
                 },
                 keys);
@@ -101,9 +101,9 @@ public class DeadLetterPersistenceAdapter implements DeadLetterRepository {
                   AND (status = 'PENDING'
                        OR (status = 'REPLAYING' AND replay_claim_until <= ?))
                 """,
-                Timestamp.from(now.plus(leaseDuration)),
+                UtcDateTimes.toDatabase(now.plus(leaseDuration)),
                 id,
-                Timestamp.from(now));
+                UtcDateTimes.toDatabase(now));
         return claimed == 1 ? findById(id) : Optional.empty();
     }
 
@@ -116,7 +116,7 @@ public class DeadLetterPersistenceAdapter implements DeadLetterRepository {
                     version = version + 1
                 WHERE id = ? AND status = 'REPLAYING'
                 """,
-                Timestamp.from(replayedAt),
+                UtcDateTimes.toDatabase(replayedAt),
                 id);
         if (updated != 1) {
             throw new IllegalStateException("Dead-letter replay claim was lost: " + id);
@@ -157,13 +157,12 @@ public class DeadLetterPersistenceAdapter implements DeadLetterRepository {
                 resultSet.getInt("retry_count"),
                 DeadLetterStatus.valueOf(resultSet.getString("status")),
                 instant(resultSet, "replay_claim_until"),
-                resultSet.getTimestamp("created_at").toInstant(),
+                UtcDateTimes.fromDatabase(resultSet, "created_at"),
                 instant(resultSet, "replayed_at"),
                 resultSet.getLong("version"));
     }
 
     private static Instant instant(ResultSet resultSet, String column) throws SQLException {
-        Timestamp value = resultSet.getTimestamp(column);
-        return value == null ? null : value.toInstant();
+        return UtcDateTimes.fromDatabase(resultSet, column);
     }
 }

@@ -3,10 +3,9 @@ package com.jobradar.mysql.collection;
 import com.jobradar.collection.CollectedPosting;
 import com.jobradar.collection.CollectedPostingStagingRepository;
 import com.jobradar.collection.StagedPosting;
+import com.jobradar.mysql.UtcDateTimes;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -81,11 +80,11 @@ public class StagingJdbcAdapter implements CollectedPostingStagingRepository {
                                 resultSet.getString("location_text"),
                                 resultSet.getString("career_text"),
                                 resultSet.getString("employment_type"),
-                                toInstant(resultSet.getTimestamp("published_at")),
-                                toInstant(resultSet.getTimestamp("expires_at")),
+                                UtcDateTimes.fromDatabase(resultSet, "published_at"),
+                                UtcDateTimes.fromDatabase(resultSet, "expires_at"),
                                 readJson(resultSet.getString("raw_payload"))),
-                        toInstant(resultSet.getTimestamp("processed_at")),
-                        resultSet.getTimestamp("created_at").toInstant()),
+                        UtcDateTimes.fromDatabase(resultSet, "processed_at"),
+                        UtcDateTimes.fromDatabase(resultSet, "created_at")),
                 crawlRunId,
                 afterId,
                 limit);
@@ -99,7 +98,7 @@ public class StagingJdbcAdapter implements CollectedPostingStagingRepository {
         namedJdbcTemplate.update(
                 "UPDATE collected_posting_staging SET processed_at = :processedAt WHERE id IN (:ids)",
                 new MapSqlParameterSource()
-                        .addValue("processedAt", Timestamp.from(processedAt))
+                        .addValue("processedAt", UtcDateTimes.toDatabase(processedAt))
                         .addValue("ids", stagingIds));
     }
 
@@ -131,16 +130,12 @@ public class StagingJdbcAdapter implements CollectedPostingStagingRepository {
         setInstant(statement, 11, posting.publishedAt());
         setInstant(statement, 12, posting.expiresAt());
         statement.setString(13, writeJson(posting.rawPayload()));
-        statement.setTimestamp(14, Timestamp.from(createdAt));
+        UtcDateTimes.set(statement, 14, createdAt);
     }
 
     private static void setInstant(PreparedStatement statement, int index, Instant value)
             throws SQLException {
-        if (value == null) {
-            statement.setNull(index, Types.TIMESTAMP);
-        } else {
-            statement.setTimestamp(index, Timestamp.from(value));
-        }
+        UtcDateTimes.set(statement, index, value);
     }
 
     private String writeJson(Map<String, Object> value) {
@@ -162,7 +157,4 @@ public class StagingJdbcAdapter implements CollectedPostingStagingRepository {
         }
     }
 
-    private static Instant toInstant(Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
-    }
 }

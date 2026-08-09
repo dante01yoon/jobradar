@@ -2,14 +2,14 @@ package com.jobradar.mysql.notification;
 
 import com.jobradar.notification.NotificationDelivery;
 import com.jobradar.notification.NotificationDeliveryRepository;
-import com.jobradar.notification.NotificationDeliveryStatus;
+import com.jobradar.mysql.UtcDateTimes;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
-import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.domain.PageRequest;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
@@ -43,8 +43,8 @@ public class NotificationDeliveryPersistenceAdapter
                     statement.setLong(1, delivery.userId());
                     statement.setLong(2, delivery.userJobAlertId());
                     statement.setLong(3, delivery.channelId());
-                    statement.setTimestamp(4, Timestamp.from(delivery.createdAt()));
-                    statement.setTimestamp(5, Timestamp.from(delivery.updatedAt()));
+                    UtcDateTimes.set(statement, 4, delivery.createdAt());
+                    UtcDateTimes.set(statement, 5, delivery.updatedAt());
                     return statement;
                 },
                 keys);
@@ -75,11 +75,44 @@ public class NotificationDeliveryPersistenceAdapter
     }
 
     @Override
-    public List<NotificationDelivery> findRetryable(Instant now, int limit) {
-        return repository
-                .findByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAt(
-                        NotificationDeliveryStatus.RETRY_WAIT, now, PageRequest.of(0, limit))
-                .stream()
+    public List<NotificationDelivery> claimRetryable(
+            Instant now, int limit, Duration leaseDuration, UUID claimToken) {
+        if (limit < 1 || leaseDuration.isNegative() || leaseDuration.isZero()) {
+            throw new IllegalArgumentException("Retry claim parameters are invalid");
+        }
+        int claimed = jdbcTemplate.update(
+                """
+                UPDATE notification_deliveries
+                SET claim_token = ?, claim_until = ?, version = version + 1
+                WHERE id IN (
+                    SELECT id FROM (
+                        SELECT id
+                        FROM notification_deliveries
+                        WHERE status = 'RETRY_WAIT'
+                          AND next_retry_at <= ?
+                          AND (claim_until IS NULL OR claim_until <= ?)
+                        ORDER BY next_retry_at, id
+                        LIMIT ?
+                    ) AS due
+                )
+                """,
+                claimToken.toString(),
+                UtcDateTimes.toDatabase(now.plus(leaseDuration)),
+                UtcDateTimes.toDatabase(now),
+                UtcDateTimes.toDatabase(now),
+                limit);
+        if (claimed == 0) {
+            return List.of();
+        }
+        List<Long> ids = jdbcTemplate.queryForList(
+                """
+                SELECT id FROM notification_deliveries
+                WHERE claim_token = ?
+                ORDER BY next_retry_at, id
+                """,
+                Long.class,
+                claimToken.toString());
+        return repository.findAllById(ids).stream()
                 .map(NotificationDeliveryEntity::toDomain)
                 .toList();
     }

@@ -33,6 +33,7 @@ import com.jobradar.notification.DeliveryPreparationService;
 import com.jobradar.notification.DeliveryResultService;
 import com.jobradar.notification.NotificationChannelService;
 import com.jobradar.notification.NotificationDeliveryStatus;
+import com.jobradar.notification.NotificationDeliveryRepository;
 import com.jobradar.notification.NotificationInboxService;
 import com.jobradar.notification.NotificationPlannerService;
 import com.jobradar.identity.UserAccount;
@@ -177,6 +178,9 @@ class FoundationPersistenceIntegrationTest {
 
     @Autowired
     DeliveryResultService deliveryResultService;
+
+    @Autowired
+    NotificationDeliveryRepository notificationDeliveryRepository;
 
     @Autowired
     AnalyticsProjectionService analyticsProjectionService;
@@ -443,6 +447,84 @@ class FoundationPersistenceIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                         "SELECT encrypted_destination FROM notification_channels", String.class))
                 .doesNotContain(user.email());
+    }
+
+    @Test
+    void notificationRetriesUseExpiringDatabaseClaims() {
+        Company company = companyRepository.save(
+                Company.create("Retry " + UUID.randomUUID(), NOW));
+        UserAccount user = userAccountRepository.save(UserAccount.signup(
+                        "retry-" + UUID.randomUUID() + "@example.com",
+                        "$2a$test",
+                        UserRole.USER,
+                        NOW)
+                .verifyEmail(NOW));
+        watchSubscriptionService.create(
+                user.id(), company.id(), null, null, null, java.util.Set.of(), java.util.Set.of());
+        notificationInboxService.changeSchedule(user.id(), NotificationCadence.IMMEDIATE);
+        notificationChannelService.registerEmail(user.id());
+        JobPosting posting = postingRepository.save(JobPosting.create(new NormalizedPosting(
+                company.id(),
+                "external-retry",
+                "source-retry",
+                "https://example.com/jobs/retry",
+                "Retry Engineer",
+                "Build reliable delivery",
+                "Remote",
+                null,
+                null,
+                null,
+                "FULL_TIME",
+                NOW,
+                null,
+                "e".repeat(64),
+                "f".repeat(64)), NOW));
+        notificationPlannerService.plan(
+                postingEvent("posting.created.v1", posting, UUID.randomUUID()));
+        UUID requestedEventId = jdbcTemplate.queryForObject(
+                "SELECT event_id FROM outbox_events WHERE event_type = 'notification.requested.v1'",
+                (resultSet, rowNumber) -> UUID.fromString(resultSet.getString(1)));
+        var delivery = deliveryPreparationService
+                .prepare(outboxRepository.findByEventId(requestedEventId).orElseThrow().event())
+                .getFirst();
+        deliveryResultService.record(
+                delivery.id(),
+                DeliveryAttemptResult.retryable("SMTP_TEMPORARY", Duration.ofMinutes(1)));
+        Map<String, Object> retryRow = jdbcTemplate.queryForMap(
+                """
+                SELECT status, next_retry_at, claim_token, claim_until
+                FROM notification_deliveries WHERE id = ?
+                """,
+                delivery.id());
+        assertThat(retryRow.get("status")).isEqualTo("RETRY_WAIT");
+        assertThat(((java.time.LocalDateTime) retryRow.get("next_retry_at"))
+                        .toInstant(java.time.ZoneOffset.UTC))
+                .isEqualTo(NOW.plus(Duration.ofMinutes(1)));
+
+        UUID firstClaim = UUID.randomUUID();
+        assertThat(notificationDeliveryRepository.claimRetryable(
+                        NOW.plus(Duration.ofMinutes(2)),
+                        10,
+                        Duration.ofMinutes(2),
+                        firstClaim))
+                .singleElement()
+                .satisfies(claimed -> {
+                    assertThat(claimed.claimToken()).isEqualTo(firstClaim);
+                    assertThat(claimed.claimUntil())
+                            .isEqualTo(NOW.plus(Duration.ofMinutes(4)));
+                });
+        assertThat(notificationDeliveryRepository.claimRetryable(
+                        NOW.plus(Duration.ofMinutes(3)),
+                        10,
+                        Duration.ofMinutes(2),
+                        UUID.randomUUID()))
+                .isEmpty();
+        assertThat(notificationDeliveryRepository.claimRetryable(
+                        NOW.plus(Duration.ofMinutes(5)),
+                        10,
+                        Duration.ofMinutes(2),
+                        UUID.randomUUID()))
+                .singleElement();
     }
 
     @Test

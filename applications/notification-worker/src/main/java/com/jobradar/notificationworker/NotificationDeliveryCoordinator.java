@@ -14,9 +14,12 @@ import com.jobradar.notification.NotificationMessageProvider;
 import com.jobradar.notification.UserJobAlertRepository;
 import com.jobradar.outbox.EventEnvelope;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -31,6 +34,7 @@ public class NotificationDeliveryCoordinator {
     private final Map<com.jobradar.notification.NotificationChannelType, NotificationMessageProvider>
             providers;
     private final Clock clock;
+    private final Duration retryClaimLease;
 
     public NotificationDeliveryCoordinator(
             DeliveryPreparationService preparation,
@@ -40,7 +44,8 @@ public class NotificationDeliveryCoordinator {
             UserJobAlertRepository alerts,
             SecretCipher cipher,
             List<NotificationMessageProvider> providers,
-            Clock clock) {
+            Clock clock,
+            @Value("${jobradar.notification.retry-claim-lease:PT2M}") Duration retryClaimLease) {
         this.preparation = preparation;
         this.results = results;
         this.deliveries = deliveries;
@@ -50,6 +55,10 @@ public class NotificationDeliveryCoordinator {
         this.providers = new EnumMap<>(com.jobradar.notification.NotificationChannelType.class);
         providers.forEach(provider -> this.providers.put(provider.supports(), provider));
         this.clock = clock;
+        if (retryClaimLease.isNegative() || retryClaimLease.isZero()) {
+            throw new IllegalArgumentException("Retry claim lease must be positive");
+        }
+        this.retryClaimLease = retryClaimLease;
     }
 
     public void deliver(EventEnvelope event) {
@@ -57,7 +66,9 @@ public class NotificationDeliveryCoordinator {
     }
 
     public void retryDue(int limit) {
-        deliveries.findRetryable(clock.instant(), limit).forEach(this::attempt);
+        deliveries
+                .claimRetryable(clock.instant(), limit, retryClaimLease, UUID.randomUUID())
+                .forEach(this::attempt);
     }
 
     private void attempt(NotificationDelivery delivery) {

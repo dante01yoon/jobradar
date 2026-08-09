@@ -2,7 +2,7 @@ package com.jobradar.mysql.posting;
 
 import com.jobradar.posting.CrawlObservationRepository;
 import com.jobradar.posting.PostingSnapshotRepository;
-import java.sql.Timestamp;
+import com.jobradar.mysql.UtcDateTimes;
 import java.time.Instant;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -42,7 +42,7 @@ public class PostingHistoryJdbcAdapter
                         jobPostingSourceId,
                         sourceItemKey,
                         stagingId,
-                        Timestamp.from(observedAt))
+                        UtcDateTimes.toDatabase(observedAt))
                 == 1;
     }
 
@@ -64,7 +64,7 @@ public class PostingHistoryJdbcAdapter
                         postingVersion,
                         contentHash,
                         writeJson(snapshot),
-                        Timestamp.from(createdAt))
+                        UtcDateTimes.toDatabase(createdAt))
                 == 1;
     }
 

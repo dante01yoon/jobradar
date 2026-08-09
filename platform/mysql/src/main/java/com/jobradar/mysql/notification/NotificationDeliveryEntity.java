@@ -40,6 +40,12 @@ class NotificationDeliveryEntity {
     @Column(name = "next_retry_at")
     private Instant nextRetryAt;
 
+    @Column(name = "claim_token", length = 36)
+    private String claimToken;
+
+    @Column(name = "claim_until")
+    private Instant claimUntil;
+
     @Column(name = "provider_message_id", length = 500)
     private String providerMessageId;
 
@@ -69,6 +75,8 @@ class NotificationDeliveryEntity {
         entity.status = delivery.status();
         entity.attemptCount = delivery.attemptCount();
         entity.nextRetryAt = delivery.nextRetryAt();
+        entity.claimToken = delivery.claimToken() == null ? null : delivery.claimToken().toString();
+        entity.claimUntil = delivery.claimUntil();
         entity.providerMessageId = delivery.providerMessageId();
         entity.lastErrorCode = delivery.lastErrorCode();
         entity.sentAt = delivery.sentAt();
@@ -87,6 +95,8 @@ class NotificationDeliveryEntity {
                 status,
                 attemptCount,
                 nextRetryAt,
+                claimToken == null ? null : java.util.UUID.fromString(claimToken),
+                claimUntil,
                 providerMessageId,
                 lastErrorCode,
                 sentAt,

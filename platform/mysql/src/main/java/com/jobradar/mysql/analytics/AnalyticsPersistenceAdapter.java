@@ -5,10 +5,10 @@ import com.jobradar.analytics.CareerLevelCount;
 import com.jobradar.analytics.CompanyTrendPoint;
 import com.jobradar.analytics.RegionCount;
 import com.jobradar.analytics.SkillCount;
+import com.jobradar.mysql.UtcDateTimes;
 import com.jobradar.outbox.EventEnvelope;
 import com.jobradar.posting.JobPosting;
 import java.sql.Date;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -43,8 +43,8 @@ public class AnalyticsPersistenceAdapter implements AnalyticsRepository {
                 posting.careerMax(),
                 posting.status().name(),
                 posting.postingVersion(),
-                timestamp(posting.publishedAt()),
-                Timestamp.from(projectedAt));
+                UtcDateTimes.toDatabase(posting.publishedAt()),
+                UtcDateTimes.toDatabase(projectedAt));
         boolean changed = inserted == 1;
         if (!changed) {
             Long currentVersion = jdbcTemplate.queryForObject(
@@ -70,8 +70,8 @@ public class AnalyticsPersistenceAdapter implements AnalyticsRepository {
                         posting.careerMax(),
                         posting.status().name(),
                         posting.postingVersion(),
-                        timestamp(posting.publishedAt()),
-                        Timestamp.from(projectedAt),
+                        UtcDateTimes.toDatabase(posting.publishedAt()),
+                        UtcDateTimes.toDatabase(projectedAt),
                         posting.id(),
                         posting.postingVersion());
                 changed = true;
@@ -99,7 +99,7 @@ public class AnalyticsPersistenceAdapter implements AnalyticsRepository {
                 GROUP BY ps.skill_id
                 """,
                 Date.valueOf(date),
-                Timestamp.from(computedAt));
+                UtcDateTimes.toDatabase(computedAt));
     }
 
     @Override
@@ -166,7 +166,7 @@ public class AnalyticsPersistenceAdapter implements AnalyticsRepository {
                         resultSet.getLong("closed_count"),
                         resultSet.getLong("reopened_count")),
                 companyId,
-                Timestamp.from(from));
+                UtcDateTimes.toDatabase(from));
     }
 
     @Override
@@ -203,7 +203,7 @@ public class AnalyticsPersistenceAdapter implements AnalyticsRepository {
                 posting.companyId(),
                 event.eventType(),
                 event.aggregateVersion(),
-                Timestamp.from(event.occurredAt()));
+                UtcDateTimes.toDatabase(event.occurredAt()));
     }
 
     private void replaceSkills(long postingId, Set<String> skills) {
@@ -220,7 +220,4 @@ public class AnalyticsPersistenceAdapter implements AnalyticsRepository {
         }
     }
 
-    private static Timestamp timestamp(Instant value) {
-        return value == null ? null : Timestamp.from(value);
-    }
 }

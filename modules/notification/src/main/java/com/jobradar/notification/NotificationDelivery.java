@@ -3,6 +3,7 @@ package com.jobradar.notification;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.UUID;
 
 public record NotificationDelivery(
         Long id,
@@ -12,6 +13,8 @@ public record NotificationDelivery(
         NotificationDeliveryStatus status,
         int attemptCount,
         Instant nextRetryAt,
+        UUID claimToken,
+        Instant claimUntil,
         String providerMessageId,
         String lastErrorCode,
         Instant sentAt,
@@ -26,6 +29,9 @@ public record NotificationDelivery(
         Objects.requireNonNull(status, "status");
         if (attemptCount < 0 || version < 0) {
             throw new IllegalArgumentException("Delivery counters must not be negative");
+        }
+        if ((claimToken == null) != (claimUntil == null)) {
+            throw new IllegalArgumentException("Delivery claim token and expiry must be set together");
         }
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
@@ -43,6 +49,8 @@ public record NotificationDelivery(
                 channelId,
                 NotificationDeliveryStatus.PENDING,
                 0,
+                null,
+                null,
                 null,
                 null,
                 null,
@@ -91,6 +99,8 @@ public record NotificationDelivery(
                 status,
                 attemptCount,
                 nextRetryAt,
+                null,
+                null,
                 providerMessageId,
                 lastErrorCode,
                 sentAt,

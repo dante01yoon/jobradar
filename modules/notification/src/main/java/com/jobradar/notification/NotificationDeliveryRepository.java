@@ -1,8 +1,10 @@
 package com.jobradar.notification;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface NotificationDeliveryRepository {
 
@@ -12,5 +14,6 @@ public interface NotificationDeliveryRepository {
 
     Optional<NotificationDelivery> findById(long id);
 
-    List<NotificationDelivery> findRetryable(Instant now, int limit);
+    List<NotificationDelivery> claimRetryable(
+            Instant now, int limit, Duration leaseDuration, UUID claimToken);
 }
