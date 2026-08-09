@@ -142,6 +142,11 @@ class CrawlRequestServiceTest {
         }
 
         @Override
+        public List<CrawlRun> findAll() {
+            return List.copyOf(saved);
+        }
+
+        @Override
         public boolean tryStartCollection(long crawlRunId, Instant now, Instant staleBefore) {
             return false;
         }
