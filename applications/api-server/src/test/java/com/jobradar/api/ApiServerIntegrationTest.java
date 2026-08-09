@@ -88,6 +88,7 @@ class ApiServerIntegrationTest {
         jdbcTemplate.update("DELETE FROM outbox_events");
         jdbcTemplate.update("DELETE FROM refresh_tokens");
         jdbcTemplate.update("DELETE FROM email_verifications");
+        jdbcTemplate.update("DELETE FROM watch_subscriptions");
         jdbcTemplate.update("DELETE FROM users");
         jdbcTemplate.update("DELETE FROM crawl_runs");
         jdbcTemplate.update("DELETE FROM job_sources");
@@ -236,6 +237,50 @@ class ApiServerIntegrationTest {
         assertThat(objectMapper.readTree(response.body()).isArray()).isTrue();
     }
 
+    @Test
+    void watchSubscriptionsAreScopedToTheAuthenticatedUser() throws Exception {
+        HttpResponse<String> companyResponse = post(
+                "/api/admin/companies", "{\"name\":\"Watched Company\"}", UUID.randomUUID());
+        long companyId = objectMapper.readTree(companyResponse.body()).get("id").longValue();
+        HttpResponse<String> created = authenticatedPost(
+                "/api/v1/watch-subscriptions",
+                """
+                {
+                  "companyId": %d,
+                  "location": "Seoul",
+                  "careerMin": 2,
+                  "careerMax": 5,
+                  "jobRoles": ["Backend"],
+                  "skills": ["Java", "Kafka"]
+                }
+                """.formatted(companyId),
+                adminAccessToken);
+        long watchId = objectMapper.readTree(created.body()).get("id").longValue();
+        String otherUserToken = accessTokenService.issue(persistedUser(
+                        "other@example.com", "another password", UserRole.USER))
+                .token()
+                .value();
+        HttpResponse<String> otherList = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/watch-subscriptions"))
+                        .header("Authorization", "Bearer " + otherUserToken)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> otherDelete = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/watch-subscriptions/" + watchId))
+                        .header("Authorization", "Bearer " + otherUserToken)
+                        .DELETE()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(created.statusCode()).isEqualTo(201);
+        assertThat(objectMapper.readTree(otherList.body()).isEmpty()).isTrue();
+        assertThat(otherDelete.statusCode()).isEqualTo(404);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM watch_subscriptions", Long.class))
+                .isEqualTo(1L);
+    }
+
     private HttpResponse<String> post(String path, String body, UUID correlationId)
             throws Exception {
         HttpRequest request = HttpRequest.newBuilder(uri(path))
@@ -251,6 +296,17 @@ class ApiServerIntegrationTest {
         return httpClient.send(
                 HttpRequest.newBuilder(uri(path))
                         .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> authenticatedPost(String path, String body, String token)
+            throws Exception {
+        return httpClient.send(
+                HttpRequest.newBuilder(uri(path))
+                        .header("Content-Type", "application/json")
+                        .header("Authorization", "Bearer " + token)
                         .POST(HttpRequest.BodyPublishers.ofString(body))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());

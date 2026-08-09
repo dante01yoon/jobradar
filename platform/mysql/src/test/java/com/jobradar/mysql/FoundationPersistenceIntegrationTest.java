@@ -21,6 +21,9 @@ import com.jobradar.identity.SecretCipher;
 import com.jobradar.identity.SecretValue;
 import com.jobradar.identity.UserStatus;
 import com.jobradar.identity.VerificationRateLimitedException;
+import com.jobradar.identity.UserAccount;
+import com.jobradar.identity.UserAccountRepository;
+import com.jobradar.identity.UserRole;
 import com.jobradar.outbox.EventEnvelope;
 import com.jobradar.outbox.OutboxMessage;
 import com.jobradar.outbox.OutboxRepository;
@@ -39,6 +42,9 @@ import com.jobradar.scheduling.CrawlResult;
 import com.jobradar.scheduling.CrawlRun;
 import com.jobradar.scheduling.CrawlRunRepository;
 import com.jobradar.scheduling.CrawlRunStatus;
+import com.jobradar.subscription.PostingCandidate;
+import com.jobradar.subscription.WatchSubscription;
+import com.jobradar.subscription.WatchSubscriptionService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -136,10 +142,17 @@ class FoundationPersistenceIntegrationTest {
     @Autowired
     SecretCipher secretCipher;
 
+    @Autowired
+    UserAccountRepository userAccountRepository;
+
+    @Autowired
+    WatchSubscriptionService watchSubscriptionService;
+
     @BeforeEach
     void cleanDatabase() {
         jdbcTemplate.update("DELETE FROM refresh_tokens");
         jdbcTemplate.update("DELETE FROM email_verifications");
+        jdbcTemplate.update("DELETE FROM watch_subscriptions");
         jdbcTemplate.update("DELETE FROM users");
         jdbcTemplate.update("DELETE FROM crawl_observations");
         jdbcTemplate.update("DELETE FROM job_posting_snapshots");
@@ -151,6 +164,44 @@ class FoundationPersistenceIntegrationTest {
         jdbcTemplate.update("DELETE FROM crawl_runs");
         jdbcTemplate.update("DELETE FROM job_sources");
         jdbcTemplate.update("DELETE FROM companies");
+    }
+
+    @Test
+    void persistsWatchCriteriaAndMatchesPostingCandidates() {
+        Company company = companyRepository.save(
+                Company.create("Watch " + UUID.randomUUID(), NOW));
+        UserAccount user = userAccountRepository.save(UserAccount.signup(
+                        "watch-" + UUID.randomUUID() + "@example.com",
+                        "$2a$test",
+                        UserRole.USER,
+                        NOW)
+                .verifyEmail(NOW));
+
+        WatchSubscription created = watchSubscriptionService.create(
+                user.id(),
+                company.id(),
+                "Seoul",
+                2,
+                5,
+                java.util.Set.of("Backend"),
+                java.util.Set.of("Kafka"));
+        WatchSubscription updated = watchSubscriptionService.replaceSkills(
+                user.id(), created.id(), java.util.Set.of("Java", "Kafka"));
+
+        assertThat(watchSubscriptionService.findAll(user.id()))
+                .singleElement()
+                .isEqualTo(updated);
+        assertThat(updated.matches(new PostingCandidate(
+                        company.id(),
+                        "Backend Engineer",
+                        "Java event platform",
+                        "Seoul",
+                        3,
+                        7)))
+                .isTrue();
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT skill_name FROM watch_skills ORDER BY skill_name", String.class))
+                .containsExactly("java", "kafka");
     }
 
     @Test

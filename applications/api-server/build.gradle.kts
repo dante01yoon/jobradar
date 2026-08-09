@@ -7,6 +7,7 @@ dependencies {
     implementation(project(":modules:scheduling"))
     implementation(project(":modules:posting"))
     implementation(project(":modules:identity"))
+    implementation(project(":modules:subscription"))
     implementation(project(":platform:mysql"))
     implementation(project(":platform:observability"))
     implementation("org.springframework.boot:spring-boot-starter-web")

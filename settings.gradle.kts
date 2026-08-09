@@ -27,6 +27,7 @@ include(
     ":modules:posting",
     ":modules:outbox",
     ":modules:identity",
+    ":modules:subscription",
     ":adapters:source-fixture",
     ":platform:mysql",
     ":platform:kafka",
