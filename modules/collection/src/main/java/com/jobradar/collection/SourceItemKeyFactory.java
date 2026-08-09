@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
 public final class SourceItemKeyFactory {
 
     private static final Set<String> TRACKING_PARAMETERS =
-            Set.of("ref", "referrer", "source", "campaign", "fbclid", "gclid");
+            Set.of("ref", "referrer", "source", "campaign", "fbclid", "gclid", "gh_src");
 
     private SourceItemKeyFactory() {}
 

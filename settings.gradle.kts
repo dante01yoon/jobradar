@@ -31,6 +31,7 @@ include(
     ":modules:subscription",
     ":modules:notification",
     ":adapters:source-fixture",
+    ":adapters:source-api",
     ":platform:mysql",
     ":platform:kafka",
     ":platform:observability",

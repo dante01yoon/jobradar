@@ -7,6 +7,7 @@ dependencies {
     implementation(project(":modules:scheduling"))
     implementation(project(":modules:outbox"))
     implementation(project(":adapters:source-fixture"))
+    implementation(project(":adapters:source-api"))
     implementation(project(":platform:mysql"))
     implementation(project(":platform:kafka"))
     implementation(project(":platform:observability"))
