@@ -87,6 +87,7 @@ class ApiServerIntegrationTest {
     @BeforeEach
     void cleanDatabase() {
         jdbcTemplate.update("DELETE FROM dead_letter_events");
+        jdbcTemplate.update("DELETE FROM notification_digest_batches");
         jdbcTemplate.update("DELETE FROM daily_skill_stats");
         jdbcTemplate.update("DELETE FROM analytics_posting_events");
         jdbcTemplate.update("DELETE FROM posting_skills");

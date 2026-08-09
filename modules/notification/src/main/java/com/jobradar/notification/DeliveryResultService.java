@@ -36,6 +36,8 @@ public class DeliveryResultService {
                     ? delivery.failed("MAX_ATTEMPTS_" + result.errorCode(), now)
                     : delivery.retry(result.errorCode(), now, result.retryAfter());
         };
-        return deliveries.save(updated);
+        NotificationDelivery saved = deliveries.save(updated);
+        deliveries.updateDigestBatchStatus(saved.id(), saved.status());
+        return saved;
     }
 }

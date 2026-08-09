@@ -74,6 +74,17 @@ public class UserJobAlertPersistenceAdapter implements UserJobAlertRepository {
     }
 
     @Override
+    public List<UserJobAlert> findByIds(List<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        var byId = repository.findAllById(ids).stream()
+                .map(UserJobAlertEntity::toDomain)
+                .collect(java.util.stream.Collectors.toMap(UserJobAlert::id, alert -> alert));
+        return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
+    }
+
+    @Override
     public int markAllRead(long userId, Instant now) {
         return entityManager
                 .createNativeQuery("""

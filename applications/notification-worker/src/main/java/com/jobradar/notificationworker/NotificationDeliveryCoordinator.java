@@ -4,6 +4,7 @@ import com.jobradar.identity.SecretCipher;
 import com.jobradar.notification.DeliveryAttemptResult;
 import com.jobradar.notification.DeliveryPreparationService;
 import com.jobradar.notification.DeliveryResultService;
+import com.jobradar.notification.DigestPreparationService;
 import com.jobradar.notification.NotificationChannelRepository;
 import com.jobradar.notification.NotificationChannelStatus;
 import com.jobradar.notification.NotificationDelivery;
@@ -11,6 +12,7 @@ import com.jobradar.notification.NotificationDeliveryRepository;
 import com.jobradar.notification.NotificationDeliveryStatus;
 import com.jobradar.notification.NotificationMessage;
 import com.jobradar.notification.NotificationMessageProvider;
+import com.jobradar.notification.UserJobAlert;
 import com.jobradar.notification.UserJobAlertRepository;
 import com.jobradar.outbox.EventEnvelope;
 import java.time.Clock;
@@ -27,6 +29,7 @@ public class NotificationDeliveryCoordinator {
 
     private final DeliveryPreparationService preparation;
     private final DeliveryResultService results;
+    private final DigestPreparationService digests;
     private final NotificationDeliveryRepository deliveries;
     private final NotificationChannelRepository channels;
     private final UserJobAlertRepository alerts;
@@ -39,6 +42,7 @@ public class NotificationDeliveryCoordinator {
     public NotificationDeliveryCoordinator(
             DeliveryPreparationService preparation,
             DeliveryResultService results,
+            DigestPreparationService digests,
             NotificationDeliveryRepository deliveries,
             NotificationChannelRepository channels,
             UserJobAlertRepository alerts,
@@ -48,6 +52,7 @@ public class NotificationDeliveryCoordinator {
             @Value("${jobradar.notification.retry-claim-lease:PT2M}") Duration retryClaimLease) {
         this.preparation = preparation;
         this.results = results;
+        this.digests = digests;
         this.deliveries = deliveries;
         this.channels = channels;
         this.alerts = alerts;
@@ -62,13 +67,24 @@ public class NotificationDeliveryCoordinator {
     }
 
     public void deliver(EventEnvelope event) {
-        preparation.prepare(event).forEach(this::attempt);
+        preparation.prepare(event).forEach(this::claimAndAttempt);
     }
 
     public void retryDue(int limit) {
         deliveries
-                .claimRetryable(clock.instant(), limit, retryClaimLease, UUID.randomUUID())
+                .claimDue(clock.instant(), limit, retryClaimLease, UUID.randomUUID())
                 .forEach(this::attempt);
+    }
+
+    public void deliverDueDigests(int limit, int maximumItemsPerDigest) {
+        digests.prepareDue(limit, maximumItemsPerDigest).forEach(this::claimAndAttempt);
+    }
+
+    private void claimAndAttempt(NotificationDelivery delivery) {
+        deliveries
+                .claimForAttempt(
+                        delivery.id(), clock.instant(), retryClaimLease, UUID.randomUUID())
+                .ifPresent(this::attempt);
     }
 
     private void attempt(NotificationDelivery delivery) {
@@ -82,7 +98,13 @@ public class NotificationDeliveryCoordinator {
                     delivery.id(), DeliveryAttemptResult.permanent("CHANNEL_DISABLED"));
             return;
         }
-        var alert = alerts.findById(delivery.userJobAlertId()).orElseThrow();
+        List<UserJobAlert> deliveryAlerts = alerts.findByIds(
+                deliveries.findAlertIdsByDeliveryId(delivery.id()));
+        if (deliveryAlerts.isEmpty()) {
+            results.record(
+                    delivery.id(), DeliveryAttemptResult.permanent("DELIVERY_WITHOUT_ALERTS"));
+            return;
+        }
         var provider = providers.get(channel.type());
         if (provider == null) {
             results.record(
@@ -90,11 +112,33 @@ public class NotificationDeliveryCoordinator {
             return;
         }
         String destination = cipher.decrypt(channel.encryptedDestination()).value();
-        String title = "JobRadar: " + alert.title();
-        String body = alert.eventType() + " · status=" + alert.postingStatus()
-                + " · postingId=" + alert.jobPostingId();
+        String title = deliveryAlerts.size() == 1
+                ? "JobRadar: " + deliveryAlerts.getFirst().title()
+                : "JobRadar: " + deliveryAlerts.size() + " job updates";
+        String body = messageBody(deliveryAlerts);
         DeliveryAttemptResult result = provider.send(new NotificationMessage(
                 delivery.id(), channel.type(), destination, title, body));
         results.record(delivery.id(), result);
+    }
+
+    private static String messageBody(List<UserJobAlert> alerts) {
+        StringBuilder body = new StringBuilder();
+        int displayed = Math.min(alerts.size(), 20);
+        for (int index = 0; index < displayed; index++) {
+            var alert = alerts.get(index);
+            if (!body.isEmpty()) {
+                body.append('\n');
+            }
+            body.append("- ")
+                    .append(alert.title())
+                    .append(" · ")
+                    .append(alert.postingStatus())
+                    .append(" · postingId=")
+                    .append(alert.jobPostingId());
+        }
+        if (alerts.size() > displayed) {
+            body.append("\n- and ").append(alerts.size() - displayed).append(" more");
+        }
+        return body.toString();
     }
 }

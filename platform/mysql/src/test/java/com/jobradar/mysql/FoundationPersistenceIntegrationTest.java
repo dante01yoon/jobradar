@@ -34,6 +34,7 @@ import com.jobradar.notification.DeliveryResultService;
 import com.jobradar.notification.NotificationChannelService;
 import com.jobradar.notification.NotificationDeliveryStatus;
 import com.jobradar.notification.NotificationDeliveryRepository;
+import com.jobradar.notification.NotificationDigestRepository;
 import com.jobradar.notification.NotificationInboxService;
 import com.jobradar.notification.NotificationPlannerService;
 import com.jobradar.identity.UserAccount;
@@ -183,6 +184,9 @@ class FoundationPersistenceIntegrationTest {
     NotificationDeliveryRepository notificationDeliveryRepository;
 
     @Autowired
+    NotificationDigestRepository notificationDigestRepository;
+
+    @Autowired
     AnalyticsProjectionService analyticsProjectionService;
 
     @Autowired
@@ -197,6 +201,7 @@ class FoundationPersistenceIntegrationTest {
     @BeforeEach
     void cleanDatabase() {
         jdbcTemplate.update("DELETE FROM dead_letter_events");
+        jdbcTemplate.update("DELETE FROM notification_digest_batches");
         jdbcTemplate.update("DELETE FROM daily_skill_stats");
         jdbcTemplate.update("DELETE FROM analytics_posting_events");
         jdbcTemplate.update("DELETE FROM posting_skills");
@@ -502,7 +507,7 @@ class FoundationPersistenceIntegrationTest {
                 .isEqualTo(NOW.plus(Duration.ofMinutes(1)));
 
         UUID firstClaim = UUID.randomUUID();
-        assertThat(notificationDeliveryRepository.claimRetryable(
+        assertThat(notificationDeliveryRepository.claimDue(
                         NOW.plus(Duration.ofMinutes(2)),
                         10,
                         Duration.ofMinutes(2),
@@ -513,18 +518,122 @@ class FoundationPersistenceIntegrationTest {
                     assertThat(claimed.claimUntil())
                             .isEqualTo(NOW.plus(Duration.ofMinutes(4)));
                 });
-        assertThat(notificationDeliveryRepository.claimRetryable(
+        assertThat(notificationDeliveryRepository.claimDue(
                         NOW.plus(Duration.ofMinutes(3)),
                         10,
                         Duration.ofMinutes(2),
                         UUID.randomUUID()))
                 .isEmpty();
-        assertThat(notificationDeliveryRepository.claimRetryable(
+        assertThat(notificationDeliveryRepository.claimDue(
                         NOW.plus(Duration.ofMinutes(5)),
                         10,
                         Duration.ofMinutes(2),
                         UUID.randomUUID()))
                 .singleElement();
+    }
+
+    @Test
+    void hourlyAndDailyDigestsGroupUndeliveredAlertsOncePerChannelAndWindow() {
+        Company company = companyRepository.save(
+                Company.create("Digest " + UUID.randomUUID(), NOW));
+        UserAccount user = userAccountRepository.save(UserAccount.signup(
+                        "digest-" + UUID.randomUUID() + "@example.com",
+                        "$2a$test",
+                        UserRole.USER,
+                        NOW)
+                .verifyEmail(NOW));
+        watchSubscriptionService.create(
+                user.id(), company.id(), null, null, null, java.util.Set.of(), java.util.Set.of());
+        notificationInboxService.changeSchedule(user.id(), NotificationCadence.HOURLY);
+        notificationChannelService.registerEmail(user.id());
+        UserAccount dailyUser = userAccountRepository.save(UserAccount.signup(
+                        "daily-digest-" + UUID.randomUUID() + "@example.com",
+                        "$2a$test",
+                        UserRole.USER,
+                        NOW)
+                .verifyEmail(NOW));
+        watchSubscriptionService.create(
+                dailyUser.id(),
+                company.id(),
+                null,
+                null,
+                null,
+                java.util.Set.of(),
+                java.util.Set.of());
+        notificationInboxService.changeSchedule(dailyUser.id(), NotificationCadence.DAILY);
+        notificationChannelService.registerEmail(dailyUser.id());
+        JobPosting posting = postingRepository.save(JobPosting.create(new NormalizedPosting(
+                company.id(),
+                "external-digest",
+                "source-digest",
+                "https://example.com/jobs/digest",
+                "Digest Engineer",
+                "Build grouped notifications",
+                "Remote",
+                null,
+                null,
+                null,
+                "FULL_TIME",
+                NOW,
+                null,
+                "7".repeat(64),
+                "8".repeat(64)), NOW));
+        notificationPlannerService.plan(
+                postingEvent("posting.created.v1", posting, UUID.randomUUID()));
+        notificationPlannerService.plan(
+                postingEvent("posting.reopened.v1", posting, UUID.randomUUID()));
+
+        var prepared = notificationDigestRepository.createDue(
+                NOW.plus(Duration.ofHours(1)), 10, 100);
+        var duplicateWindow = notificationDigestRepository.createDue(
+                NOW.plus(Duration.ofHours(1)), 10, 100);
+        var dailyPrepared = notificationDigestRepository.createDue(
+                NOW.plus(Duration.ofDays(1)), 10, 100);
+        var duplicateDailyWindow = notificationDigestRepository.createDue(
+                NOW.plus(Duration.ofDays(1)), 10, 100);
+
+        assertThat(prepared)
+                .singleElement()
+                .satisfies(delivery -> assertThat(
+                                notificationDeliveryRepository.findAlertIdsByDeliveryId(delivery.id()))
+                        .hasSize(2));
+        assertThat(duplicateWindow).isEmpty();
+        assertThat(dailyPrepared)
+                .singleElement()
+                .satisfies(delivery -> assertThat(
+                                notificationDeliveryRepository.findAlertIdsByDeliveryId(delivery.id()))
+                        .hasSize(2));
+        assertThat(duplicateDailyWindow).isEmpty();
+        UUID digestClaim = UUID.randomUUID();
+        assertThat(notificationDeliveryRepository.claimForAttempt(
+                        prepared.getFirst().id(),
+                        NOW.plus(Duration.ofHours(1)),
+                        Duration.ofMinutes(2),
+                        digestClaim))
+                .get()
+                .extracting(com.jobradar.notification.NotificationDelivery::claimToken)
+                .isEqualTo(digestClaim);
+        assertThat(notificationDeliveryRepository.claimForAttempt(
+                        prepared.getFirst().id(),
+                        NOW.plus(Duration.ofHours(1)),
+                        Duration.ofMinutes(2),
+                        UUID.randomUUID()))
+                .isEmpty();
+        deliveryResultService.record(
+                prepared.getFirst().id(), DeliveryAttemptResult.sent("smtp-message-id"));
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM notification_digest_batches", Long.class))
+                .isEqualTo(2L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM notification_deliveries", Long.class))
+                .isEqualTo(2L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM notification_delivery_items", Long.class))
+                .isEqualTo(4L);
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT status FROM notification_digest_batches ORDER BY id",
+                        String.class))
+                .containsExactly("SENT", "PREPARED");
     }
 
     @Test

@@ -15,5 +15,7 @@ public interface UserJobAlertRepository {
 
     List<UserJobAlert> findByUserId(long userId);
 
+    List<UserJobAlert> findByIds(List<Long> ids);
+
     int markAllRead(long userId, java.time.Instant now);
 }

@@ -14,6 +14,13 @@ public interface NotificationDeliveryRepository {
 
     Optional<NotificationDelivery> findById(long id);
 
-    List<NotificationDelivery> claimRetryable(
+    List<NotificationDelivery> claimDue(
             Instant now, int limit, Duration leaseDuration, UUID claimToken);
+
+    Optional<NotificationDelivery> claimForAttempt(
+            long deliveryId, Instant now, Duration leaseDuration, UUID claimToken);
+
+    List<Long> findAlertIdsByDeliveryId(long deliveryId);
+
+    void updateDigestBatchStatus(long deliveryId, NotificationDeliveryStatus status);
 }

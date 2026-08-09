@@ -75,7 +75,7 @@ public class NotificationDeliveryPersistenceAdapter
     }
 
     @Override
-    public List<NotificationDelivery> claimRetryable(
+    public List<NotificationDelivery> claimDue(
             Instant now, int limit, Duration leaseDuration, UUID claimToken) {
         if (limit < 1 || leaseDuration.isNegative() || leaseDuration.isZero()) {
             throw new IllegalArgumentException("Retry claim parameters are invalid");
@@ -88,8 +88,8 @@ public class NotificationDeliveryPersistenceAdapter
                     SELECT id FROM (
                         SELECT id
                         FROM notification_deliveries
-                        WHERE status = 'RETRY_WAIT'
-                          AND next_retry_at <= ?
+                        WHERE (status = 'PENDING'
+                               OR (status = 'RETRY_WAIT' AND next_retry_at <= ?))
                           AND (claim_until IS NULL OR claim_until <= ?)
                         ORDER BY next_retry_at, id
                         LIMIT ?
@@ -115,5 +115,53 @@ public class NotificationDeliveryPersistenceAdapter
         return repository.findAllById(ids).stream()
                 .map(NotificationDeliveryEntity::toDomain)
                 .toList();
+    }
+
+    @Override
+    public Optional<NotificationDelivery> claimForAttempt(
+            long deliveryId, Instant now, Duration leaseDuration, UUID claimToken) {
+        int claimed = jdbcTemplate.update(
+                """
+                UPDATE notification_deliveries
+                SET claim_token = ?, claim_until = ?, version = version + 1
+                WHERE id = ?
+                  AND (status = 'PENDING'
+                       OR (status = 'RETRY_WAIT' AND next_retry_at <= ?))
+                  AND (claim_until IS NULL OR claim_until <= ?)
+                """,
+                claimToken.toString(),
+                UtcDateTimes.toDatabase(now.plus(leaseDuration)),
+                deliveryId,
+                UtcDateTimes.toDatabase(now),
+                UtcDateTimes.toDatabase(now));
+        return claimed == 1
+                ? repository.findById(deliveryId).map(NotificationDeliveryEntity::toDomain)
+                : Optional.empty();
+    }
+
+    @Override
+    public List<Long> findAlertIdsByDeliveryId(long deliveryId) {
+        return jdbcTemplate.queryForList(
+                """
+                SELECT user_job_alert_id
+                FROM notification_delivery_items
+                WHERE notification_delivery_id = ?
+                ORDER BY id
+                """,
+                Long.class,
+                deliveryId);
+    }
+
+    @Override
+    public void updateDigestBatchStatus(
+            long deliveryId, com.jobradar.notification.NotificationDeliveryStatus status) {
+        jdbcTemplate.update(
+                """
+                UPDATE notification_digest_batches
+                SET status = ?
+                WHERE notification_delivery_id = ?
+                """,
+                status.name(),
+                deliveryId);
     }
 }
