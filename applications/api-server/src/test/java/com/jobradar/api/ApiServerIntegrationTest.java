@@ -86,6 +86,11 @@ class ApiServerIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
+        jdbcTemplate.update("DELETE FROM daily_skill_stats");
+        jdbcTemplate.update("DELETE FROM analytics_posting_events");
+        jdbcTemplate.update("DELETE FROM posting_skills");
+        jdbcTemplate.update("DELETE FROM analytics_posting_state");
+        jdbcTemplate.update("DELETE FROM skills");
         jdbcTemplate.update("DELETE FROM outbox_events");
         jdbcTemplate.update("DELETE FROM notification_delivery_items");
         jdbcTemplate.update("DELETE FROM notification_deliveries");
@@ -241,6 +246,21 @@ class ApiServerIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(objectMapper.readTree(response.body()).isArray()).isTrue();
+    }
+
+    @Test
+    void publicAnalyticsEndpointsReturnTypedEmptyResults() throws Exception {
+        HttpResponse<String> skills = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/analytics/skills/top")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> careers = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/analytics/career-levels")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(skills.statusCode()).isEqualTo(200);
+        assertThat(careers.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(skills.body()).isArray()).isTrue();
+        assertThat(objectMapper.readTree(careers.body()).isArray()).isTrue();
     }
 
     @Test

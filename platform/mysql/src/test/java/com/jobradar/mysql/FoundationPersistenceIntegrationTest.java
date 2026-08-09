@@ -3,6 +3,9 @@ package com.jobradar.mysql;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.jobradar.analytics.AnalyticsProjectionService;
+import com.jobradar.analytics.AnalyticsQueryService;
+import com.jobradar.analytics.DailyAnalyticsSnapshotService;
 import com.jobradar.collection.CollectedPosting;
 import com.jobradar.collection.CollectedPostingStagingRepository;
 import com.jobradar.collection.CollectionFinalizationService;
@@ -172,8 +175,22 @@ class FoundationPersistenceIntegrationTest {
     @Autowired
     DeliveryResultService deliveryResultService;
 
+    @Autowired
+    AnalyticsProjectionService analyticsProjectionService;
+
+    @Autowired
+    AnalyticsQueryService analyticsQueryService;
+
+    @Autowired
+    DailyAnalyticsSnapshotService dailyAnalyticsSnapshotService;
+
     @BeforeEach
     void cleanDatabase() {
+        jdbcTemplate.update("DELETE FROM daily_skill_stats");
+        jdbcTemplate.update("DELETE FROM analytics_posting_events");
+        jdbcTemplate.update("DELETE FROM posting_skills");
+        jdbcTemplate.update("DELETE FROM analytics_posting_state");
+        jdbcTemplate.update("DELETE FROM skills");
         jdbcTemplate.update("DELETE FROM notification_delivery_items");
         jdbcTemplate.update("DELETE FROM notification_deliveries");
         jdbcTemplate.update("DELETE FROM notification_channels");
@@ -193,6 +210,105 @@ class FoundationPersistenceIntegrationTest {
         jdbcTemplate.update("DELETE FROM crawl_runs");
         jdbcTemplate.update("DELETE FROM job_sources");
         jdbcTemplate.update("DELETE FROM companies");
+    }
+
+    @Test
+    void analyticsProjectionIsIdempotentVersionOrderedAndQueryable() {
+        Company company = companyRepository.save(
+                Company.create("Analytics " + UUID.randomUUID(), NOW));
+        JobPosting original = postingRepository.save(JobPosting.create(new NormalizedPosting(
+                company.id(),
+                "analytics-external",
+                "analytics-source",
+                "https://example.com/jobs/analytics",
+                "Java Backend Engineer",
+                "Build Kafka and Redis services",
+                "Seoul",
+                3,
+                7,
+                "3+ years",
+                "FULL_TIME",
+                NOW,
+                null,
+                "1".repeat(64),
+                "2".repeat(64)), NOW));
+        EventEnvelope created = postingEvent("posting.created.v1", original, UUID.randomUUID());
+
+        assertThat(analyticsProjectionService.project(created).currentStateChanged()).isTrue();
+        assertThat(analyticsProjectionService.project(created).duplicateEvent()).isTrue();
+        assertThat(analyticsQueryService.topSkills(10))
+                .extracting(com.jobradar.analytics.SkillCount::skill)
+                .containsExactly("Java", "Kafka", "Redis");
+
+        JobPosting updated = postingRepository.save(original.updateFrom(new NormalizedPosting(
+                company.id(),
+                "analytics-external",
+                "analytics-source",
+                "https://example.com/jobs/analytics",
+                "Python Platform Engineer",
+                "Operate Kubernetes platforms",
+                "New York",
+                8,
+                12,
+                "8+ years",
+                "FULL_TIME",
+                NOW,
+                null,
+                "3".repeat(64),
+                "4".repeat(64)), NOW.plusSeconds(60)));
+        analyticsProjectionService.project(postingEvent(
+                "posting.updated.v1", updated, UUID.randomUUID()));
+        var stale = analyticsProjectionService.project(new EventEnvelope(
+                UUID.randomUUID(),
+                "posting.updated.v1",
+                1,
+                NOW.minusSeconds(30),
+                UUID.randomUUID(),
+                "JobPosting",
+                updated.id(),
+                1,
+                Map.of("postingId", updated.id(), "postingVersion", 1)));
+        assertThat(stale.duplicateEvent()).isFalse();
+        assertThat(stale.currentStateChanged()).isFalse();
+
+        assertThat(analyticsQueryService.topSkills(10))
+                .extracting(com.jobradar.analytics.SkillCount::skill)
+                .containsExactly("Kubernetes", "Python");
+        assertThat(analyticsQueryService.regions(10))
+                .singleElement()
+                .satisfies(region -> {
+                    assertThat(region.region()).isEqualTo("New York");
+                    assertThat(region.count()).isEqualTo(1);
+                });
+        assertThat(analyticsQueryService.careerLevels())
+                .singleElement()
+                .satisfies(level -> assertThat(level.level()).isEqualTo("SENIOR"));
+
+        JobPosting closed = postingRepository.save(
+                updated.reconcileSourceAvailability(false, NOW.plusSeconds(120)));
+        analyticsProjectionService.project(postingEvent(
+                "posting.closed.v1", closed, UUID.randomUUID()));
+        JobPosting reopened = postingRepository.save(
+                closed.reconcileSourceAvailability(true, NOW.plusSeconds(180)));
+        analyticsProjectionService.project(postingEvent(
+                "posting.reopened.v1", reopened, UUID.randomUUID()));
+
+        assertThat(analyticsQueryService.companyTrend(company.id(), 30))
+                .singleElement()
+                .satisfies(point -> {
+                    assertThat(point.created()).isEqualTo(1);
+                    assertThat(point.closed()).isEqualTo(1);
+                    assertThat(point.reopened()).isEqualTo(1);
+                });
+        dailyAnalyticsSnapshotService.refresh();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM daily_skill_stats", Long.class))
+                .isEqualTo(2L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT posting_version FROM analytics_posting_state WHERE job_posting_id = ?",
+                        Long.class,
+                        original.id()))
+                .isEqualTo(4L);
     }
 
     @Test

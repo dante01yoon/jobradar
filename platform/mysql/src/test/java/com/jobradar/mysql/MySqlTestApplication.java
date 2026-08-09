@@ -21,6 +21,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
             "com.jobradar.scheduling",
             "com.jobradar.collection",
             "com.jobradar.posting",
+            "com.jobradar.analytics",
             "com.jobradar.subscription",
             "com.jobradar.notification"
         })

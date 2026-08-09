@@ -252,6 +252,30 @@ services:
       retries: 30
       start_period: 30s
 
+  analytics-worker:
+    profiles: ["apps"]
+    build:
+      context: .
+      args:
+        APP_MODULE: analytics-worker
+    environment:
+      DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
+      DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
+      DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SERVER_PORT: 8080
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://localhost:8080/actuator/health/readiness >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
 volumes:
   mysql-data:
   elasticsearch-data:

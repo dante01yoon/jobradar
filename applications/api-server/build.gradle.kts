@@ -10,6 +10,7 @@ dependencies {
     implementation(project(":modules:subscription"))
     implementation(project(":modules:notification"))
     implementation(project(":modules:search"))
+    implementation(project(":modules:analytics"))
     implementation(project(":platform:mysql"))
     implementation(project(":platform:observability"))
     implementation("org.springframework.boot:spring-boot-starter-web")

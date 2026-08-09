@@ -47,6 +47,7 @@ public class SecurityConfiguration {
                                 "/api/v1/auth/**",
                                 "/api/postings/**",
                                 "/api/v1/job-postings/**",
+                                "/api/v1/analytics/**",
                                 "/actuator/health/**",
                                 "/actuator/info",
                                 "/actuator/prometheus")
