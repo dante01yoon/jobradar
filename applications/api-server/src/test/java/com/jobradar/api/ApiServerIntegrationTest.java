@@ -271,11 +271,12 @@ class ApiServerIntegrationTest {
     @Test
     void publicPostingListDoesNotRequireAuthentication() throws Exception {
         HttpResponse<String> response = httpClient.send(
-                HttpRequest.newBuilder(uri("/api/postings")).GET().build(),
+                HttpRequest.newBuilder(uri("/api/postings?afterId=0&size=1")).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(objectMapper.readTree(response.body()).isArray()).isTrue();
+        assertThat(objectMapper.readTree(response.body()).size()).isLessThanOrEqualTo(1);
     }
 
     @Test

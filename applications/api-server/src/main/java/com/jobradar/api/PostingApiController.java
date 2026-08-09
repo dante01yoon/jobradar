@@ -6,6 +6,7 @@ import java.util.NoSuchElementException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -19,8 +20,12 @@ public class PostingApiController {
     }
 
     @GetMapping
-    public List<JobPostingView> postings() {
-        return repository.findAll().stream().map(JobPostingView::from).toList();
+    public List<JobPostingView> postings(
+            @RequestParam(defaultValue = "0") long afterId,
+            @RequestParam(defaultValue = "100") int size) {
+        return repository.findPageAfterId(afterId, size).stream()
+                .map(JobPostingView::from)
+                .toList();
     }
 
     @GetMapping("/{postingId}")

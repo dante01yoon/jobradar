@@ -4,6 +4,7 @@ import com.jobradar.posting.JobPosting;
 import com.jobradar.posting.JobPostingRepository;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 
@@ -29,6 +30,16 @@ public class JobPostingPersistenceAdapter implements JobPostingRepository {
     @Override
     public List<JobPosting> findAll() {
         return repository.findAll(Sort.by("id")).stream()
+                .map(JobPostingEntity::toDomain)
+                .toList();
+    }
+
+    @Override
+    public List<JobPosting> findPageAfterId(long afterId, int limit) {
+        if (afterId < 0 || limit <= 0 || limit > 10_000) {
+            throw new IllegalArgumentException("Posting page cursor or size is invalid");
+        }
+        return repository.findByIdGreaterThanOrderByIdAsc(afterId, PageRequest.of(0, limit)).stream()
                 .map(JobPostingEntity::toDomain)
                 .toList();
     }

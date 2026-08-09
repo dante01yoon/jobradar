@@ -303,6 +303,52 @@ class FoundationPersistenceIntegrationTest {
     }
 
     @Test
+    void postingCursorPageAdvancesWithoutLoadingTheWholeTable() {
+        Company company = companyRepository.save(
+                Company.create("Paging " + UUID.randomUUID(), NOW));
+        JobPosting first = postingRepository.save(JobPosting.create(new NormalizedPosting(
+                company.id(),
+                "page-1",
+                "page-source-1",
+                "https://example.com/jobs/page-1",
+                "Backend Engineer 1",
+                "Build systems",
+                "Remote",
+                1,
+                3,
+                "1+ years",
+                "FULL_TIME",
+                NOW,
+                null,
+                "1".repeat(64),
+                "2".repeat(64)), NOW));
+        JobPosting second = postingRepository.save(JobPosting.create(new NormalizedPosting(
+                company.id(),
+                "page-2",
+                "page-source-2",
+                "https://example.com/jobs/page-2",
+                "Backend Engineer 2",
+                "Build reliable systems",
+                "Remote",
+                2,
+                4,
+                "2+ years",
+                "FULL_TIME",
+                NOW,
+                null,
+                "3".repeat(64),
+                "4".repeat(64)), NOW));
+
+        assertThat(postingRepository.findPageAfterId(0, 1))
+                .extracting(JobPosting::id)
+                .containsExactly(first.id());
+        assertThat(postingRepository.findPageAfterId(first.id(), 1))
+                .extracting(JobPosting::id)
+                .containsExactly(second.id());
+        assertThat(postingRepository.findPageAfterId(second.id(), 1)).isEmpty();
+    }
+
+    @Test
     void analyticsProjectionIsIdempotentVersionOrderedAndQueryable() {
         Company company = companyRepository.save(
                 Company.create("Analytics " + UUID.randomUUID(), NOW));

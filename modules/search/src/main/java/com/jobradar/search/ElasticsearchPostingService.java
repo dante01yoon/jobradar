@@ -30,6 +30,7 @@ public class ElasticsearchPostingService {
     static final String INDEX = "jobradar-postings-v1";
     static final String ALIAS = "jobradar-postings-read";
     static final String WRITE_ALIAS = "jobradar-postings-write";
+    private static final int REINDEX_PAGE_SIZE = 1_000;
     private static final Set<String> EVENTS = Set.of(
             "posting.created.v1",
             "posting.updated.v1",
@@ -79,13 +80,34 @@ public class ElasticsearchPostingService {
         String proposed = "jobradar-postings-" + clock.instant().toEpochMilli();
         String target = reindexStates.beginOrResume(proposed, clock.instant());
         createIndex(target, false);
-        List<JobPosting> snapshot = postings.findAll();
-        snapshot.forEach(posting -> indexDocument(target, posting));
-        postings.findAll().forEach(posting -> indexDocument(target, posting));
+        long indexedPostings = indexSnapshot(target);
+        indexSnapshot(target);
         request("POST", "/" + target + "/_refresh", null, Set.of(200));
         swapAliases(target);
         reindexStates.complete(target, clock.instant());
-        return new SearchReindexResult(target, snapshot.size());
+        return new SearchReindexResult(target, indexedPostings);
+    }
+
+    private long indexSnapshot(String target) {
+        long afterId = 0;
+        long indexed = 0;
+        while (true) {
+            List<JobPosting> page = postings.findPageAfterId(afterId, REINDEX_PAGE_SIZE);
+            if (page.isEmpty()) {
+                return indexed;
+            }
+            for (JobPosting posting : page) {
+                if (posting.id() <= afterId) {
+                    throw new IllegalStateException("Posting reindex page did not advance its cursor");
+                }
+                indexDocument(target, posting);
+                afterId = posting.id();
+                indexed++;
+            }
+            if (page.size() < REINDEX_PAGE_SIZE) {
+                return indexed;
+            }
+        }
     }
 
     private void indexDocument(String index, JobPosting posting) {
