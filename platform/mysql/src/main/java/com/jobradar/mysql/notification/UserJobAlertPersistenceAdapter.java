@@ -57,6 +57,11 @@ public class UserJobAlertPersistenceAdapter implements UserJobAlertRepository {
     }
 
     @Override
+    public Optional<UserJobAlert> findById(long id) {
+        return repository.findById(id).map(UserJobAlertEntity::toDomain);
+    }
+
+    @Override
     public Optional<UserJobAlert> findByIdAndUserId(long id, long userId) {
         return repository.findByIdAndUserId(id, userId).map(UserJobAlertEntity::toDomain);
     }

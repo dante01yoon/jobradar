@@ -86,6 +86,9 @@ class ApiServerIntegrationTest {
     @BeforeEach
     void cleanDatabase() {
         jdbcTemplate.update("DELETE FROM outbox_events");
+        jdbcTemplate.update("DELETE FROM notification_delivery_items");
+        jdbcTemplate.update("DELETE FROM notification_deliveries");
+        jdbcTemplate.update("DELETE FROM notification_channels");
         jdbcTemplate.update("DELETE FROM user_job_alerts");
         jdbcTemplate.update("DELETE FROM notification_schedules");
         jdbcTemplate.update("DELETE FROM refresh_tokens");
@@ -281,6 +284,22 @@ class ApiServerIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM watch_subscriptions", Long.class))
                 .isEqualTo(1L);
+    }
+
+    @Test
+    void emailNotificationChannelStoresOnlyEncryptedDestinationAndReturnsMask()
+            throws Exception {
+        HttpResponse<String> response = authenticatedPost(
+                "/api/v1/notification-channels/email", "", adminAccessToken);
+        JsonNode body = objectMapper.readTree(response.body());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(body.get("type").textValue()).isEqualTo("EMAIL");
+        assertThat(body.get("destination").textValue()).isEqualTo("a***@example.com");
+        assertThat(response.body()).doesNotContain("admin@example.com");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT encrypted_destination FROM notification_channels", String.class))
+                .doesNotContain("admin@example.com");
     }
 
     private HttpResponse<String> post(String path, String body, UUID correlationId)

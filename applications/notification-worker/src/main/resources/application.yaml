@@ -16,8 +16,22 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
     listener:
       ack-mode: record
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
 
 jobradar:
+  identity:
+    enabled: true
+    jwt-secret: ${IDENTITY_JWT_SECRET}
+    encryption-key: ${IDENTITY_ENCRYPTION_KEY}
+  notification:
+    email-from: ${NOTIFICATION_EMAIL_FROM:jobradar@localhost}
   kafka:
     consumer:
       notification:

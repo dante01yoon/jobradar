@@ -22,6 +22,11 @@ import com.jobradar.identity.SecretValue;
 import com.jobradar.identity.UserStatus;
 import com.jobradar.identity.VerificationRateLimitedException;
 import com.jobradar.notification.NotificationCadence;
+import com.jobradar.notification.DeliveryAttemptResult;
+import com.jobradar.notification.DeliveryPreparationService;
+import com.jobradar.notification.DeliveryResultService;
+import com.jobradar.notification.NotificationChannelService;
+import com.jobradar.notification.NotificationDeliveryStatus;
 import com.jobradar.notification.NotificationInboxService;
 import com.jobradar.notification.NotificationPlannerService;
 import com.jobradar.identity.UserAccount;
@@ -158,8 +163,20 @@ class FoundationPersistenceIntegrationTest {
     @Autowired
     NotificationInboxService notificationInboxService;
 
+    @Autowired
+    NotificationChannelService notificationChannelService;
+
+    @Autowired
+    DeliveryPreparationService deliveryPreparationService;
+
+    @Autowired
+    DeliveryResultService deliveryResultService;
+
     @BeforeEach
     void cleanDatabase() {
+        jdbcTemplate.update("DELETE FROM notification_delivery_items");
+        jdbcTemplate.update("DELETE FROM notification_deliveries");
+        jdbcTemplate.update("DELETE FROM notification_channels");
         jdbcTemplate.update("DELETE FROM user_job_alerts");
         jdbcTemplate.update("DELETE FROM notification_schedules");
         jdbcTemplate.update("DELETE FROM refresh_tokens");
@@ -197,6 +214,7 @@ class FoundationPersistenceIntegrationTest {
                 java.util.Set.of("Backend"),
                 java.util.Set.of("Kafka"));
         notificationInboxService.changeSchedule(user.id(), NotificationCadence.IMMEDIATE);
+        notificationChannelService.registerEmail(user.id());
         JobPosting posting = postingRepository.save(JobPosting.create(new NormalizedPosting(
                 company.id(),
                 "external-alert",
@@ -234,6 +252,26 @@ class FoundationPersistenceIntegrationTest {
                         "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'notification.requested.v1'",
                         Long.class))
                 .isEqualTo(1L);
+        UUID requestedEventId = jdbcTemplate.queryForObject(
+                "SELECT event_id FROM outbox_events WHERE event_type = 'notification.requested.v1'",
+                (resultSet, rowNumber) -> UUID.fromString(resultSet.getString(1)));
+        EventEnvelope requested = outboxRepository.findByEventId(requestedEventId).orElseThrow().event();
+        var prepared = deliveryPreparationService.prepare(requested);
+        var duplicatePreparation = deliveryPreparationService.prepare(requested);
+
+        assertThat(prepared).singleElement();
+        assertThat(duplicatePreparation).isEmpty();
+        assertThat(deliveryResultService.record(
+                                prepared.getFirst().id(),
+                                DeliveryAttemptResult.unknown("PROVIDER_TIMEOUT"))
+                        .status())
+                .isEqualTo(NotificationDeliveryStatus.UNKNOWN);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM notification_delivery_items", Long.class))
+                .isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT encrypted_destination FROM notification_channels", String.class))
+                .doesNotContain(user.email());
     }
 
     @Test

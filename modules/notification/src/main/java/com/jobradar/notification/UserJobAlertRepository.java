@@ -9,6 +9,8 @@ public interface UserJobAlertRepository {
 
     UserJobAlert save(UserJobAlert alert);
 
+    Optional<UserJobAlert> findById(long id);
+
     Optional<UserJobAlert> findByIdAndUserId(long id, long userId);
 
     List<UserJobAlert> findByUserId(long userId);

@@ -1,10 +1,15 @@
 package com.jobradar.api;
 
 import com.jobradar.notification.NotificationCadence;
+import com.jobradar.notification.NotificationChannel;
+import com.jobradar.notification.NotificationChannelService;
+import com.jobradar.notification.NotificationChannelType;
 import com.jobradar.notification.NotificationInboxService;
 import com.jobradar.notification.NotificationSchedule;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.security.core.Authentication;
@@ -21,9 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class NotificationController {
 
     private final NotificationInboxService inbox;
+    private final NotificationChannelService channels;
 
-    public NotificationController(NotificationInboxService inbox) {
+    public NotificationController(
+            NotificationInboxService inbox, NotificationChannelService channels) {
         this.inbox = inbox;
+        this.channels = channels;
     }
 
     @GetMapping("/alerts")
@@ -47,6 +55,19 @@ public class NotificationController {
         return ScheduleView.from(inbox.changeSchedule(userId(authentication), request.cadence()));
     }
 
+    @org.springframework.web.bind.annotation.PostMapping("/notification-channels/email")
+    public ChannelView registerEmail(Authentication authentication) {
+        return ChannelView.from(channels.registerEmail(userId(authentication)));
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/notification-channels/discord")
+    public ChannelView registerDiscord(
+            Authentication authentication,
+            @Valid @RequestBody DiscordChannelRequest request) {
+        return ChannelView.from(
+                channels.registerDiscord(userId(authentication), request.webhookUrl()));
+    }
+
     record ScheduleRequest(@NotNull NotificationCadence cadence) {}
 
     record ScheduleView(NotificationCadence cadence, Instant updatedAt) {
@@ -56,6 +77,18 @@ public class NotificationController {
     }
 
     record ReadAllResponse(int updatedCount) {}
+
+    record DiscordChannelRequest(@NotBlank @Size(max = 2000) String webhookUrl) {}
+
+    record ChannelView(long id, NotificationChannelType type, String destination, String status) {
+        static ChannelView from(NotificationChannel channel) {
+            return new ChannelView(
+                    channel.id(),
+                    channel.type(),
+                    channel.maskedDestination(),
+                    channel.status().name());
+        }
+    }
 
     private static long userId(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof Long userId)) {
