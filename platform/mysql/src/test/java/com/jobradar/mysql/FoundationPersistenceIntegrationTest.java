@@ -59,6 +59,7 @@ import com.jobradar.scheduling.CrawlResult;
 import com.jobradar.scheduling.CrawlRun;
 import com.jobradar.scheduling.CrawlRunRepository;
 import com.jobradar.scheduling.CrawlRunStatus;
+import com.jobradar.search.SearchReindexStateRepository;
 import com.jobradar.subscription.PostingCandidate;
 import com.jobradar.subscription.WatchSubscription;
 import com.jobradar.subscription.WatchSubscriptionService;
@@ -198,8 +199,18 @@ class FoundationPersistenceIntegrationTest {
     @Autowired
     DeadLetterRepository deadLetterRepository;
 
+    @Autowired
+    SearchReindexStateRepository searchReindexStateRepository;
+
     @BeforeEach
     void cleanDatabase() {
+        jdbcTemplate.update(
+                """
+                UPDATE search_reindex_state
+                SET status = 'IDLE', target_index = NULL, started_at = NULL,
+                    completed_at = NULL, version = 0
+                WHERE id = 1
+                """);
         jdbcTemplate.update("DELETE FROM dead_letter_events");
         jdbcTemplate.update("DELETE FROM notification_digest_batches");
         jdbcTemplate.update("DELETE FROM daily_skill_stats");
@@ -274,6 +285,21 @@ class FoundationPersistenceIntegrationTest {
         assertThat(deadLetterRepository.claimForReplay(
                         first.id(), NOW.plus(Duration.ofMinutes(10)), Duration.ofMinutes(2)))
                 .isEmpty();
+    }
+
+    @Test
+    void searchReindexStateResumesOneActiveTargetUntilCompletion() {
+        String first = searchReindexStateRepository.beginOrResume(
+                "jobradar-postings-100", NOW);
+        String resumed = searchReindexStateRepository.beginOrResume(
+                "jobradar-postings-200", NOW.plusSeconds(1));
+
+        assertThat(first).isEqualTo("jobradar-postings-100");
+        assertThat(resumed).isEqualTo(first);
+        assertThat(searchReindexStateRepository.activeTarget()).contains(first);
+
+        searchReindexStateRepository.complete(first, NOW.plusSeconds(2));
+        assertThat(searchReindexStateRepository.activeTarget()).isEmpty();
     }
 
     @Test

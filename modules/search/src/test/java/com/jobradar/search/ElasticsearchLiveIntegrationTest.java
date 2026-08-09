@@ -11,6 +11,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -25,12 +27,14 @@ import tools.jackson.databind.json.JsonMapper;
 class ElasticsearchLiveIntegrationTest {
 
     private static final String ENDPOINT = "http://127.0.0.1:9200";
+    private static final String REINDEX_TARGET = "jobradar-postings-1786233600000";
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
     @BeforeEach
     @AfterEach
     void deleteIndex() throws Exception {
-        request("DELETE", "/" + ElasticsearchPostingService.INDEX + "?ignore_unavailable=true");
+        request("DELETE", "/" + ElasticsearchPostingService.INDEX + ","
+                + REINDEX_TARGET + "?ignore_unavailable=true");
     }
 
     @Test
@@ -52,7 +56,11 @@ class ElasticsearchLiveIntegrationTest {
                 Instant.parse("2026-08-09T00:00:00Z"),
                 0);
         ElasticsearchPostingService service = new ElasticsearchPostingService(
-                new SinglePostingRepository(posting), JsonMapper.builder().build(), ENDPOINT);
+                new SinglePostingRepository(posting),
+                new TestSearchReindexStateRepository(),
+                JsonMapper.builder().build(),
+                Clock.fixed(Instant.parse("2026-08-09T00:00:00Z"), ZoneOffset.UTC),
+                ENDPOINT);
 
         service.project(new EventEnvelope(
                 UUID.randomUUID(),
@@ -68,8 +76,25 @@ class ElasticsearchLiveIntegrationTest {
 
         PostingSearchResult result = service.search(new PostingSearchQuery(
                 "분산시스템", posting.companyId(), "서울", 4, 6, "OPEN", 0, 20));
+        SearchReindexResult reindex = service.reindex();
+        service.project(new EventEnvelope(
+                UUID.randomUUID(),
+                "posting.updated.v1",
+                1,
+                Instant.parse("2026-08-09T00:01:00Z"),
+                UUID.randomUUID(),
+                "JobPosting",
+                posting.id(),
+                posting.postingVersion(),
+                Map.of("postingId", posting.id(), "postingVersion", posting.postingVersion())));
+        request("POST", "/" + ElasticsearchPostingService.WRITE_ALIAS + "/_refresh");
+        PostingSearchResult afterReindex = service.search(new PostingSearchQuery(
+                "백엔드", posting.companyId(), "서울", null, null, "OPEN", 0, 20));
 
         assertThat(result.total()).isEqualTo(1);
+        assertThat(reindex.indexedPostings()).isEqualTo(1);
+        assertThat(reindex.targetIndex()).startsWith("jobradar-postings-");
+        assertThat(afterReindex.total()).isEqualTo(1);
         assertThat(result.items())
                 .singleElement()
                 .satisfies(hit -> {

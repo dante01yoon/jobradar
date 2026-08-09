@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ public class ElasticsearchPostingService {
 
     static final String INDEX = "jobradar-postings-v1";
     static final String ALIAS = "jobradar-postings-read";
+    static final String WRITE_ALIAS = "jobradar-postings-write";
     private static final Set<String> EVENTS = Set.of(
             "posting.created.v1",
             "posting.updated.v1",
@@ -35,16 +37,22 @@ public class ElasticsearchPostingService {
             "posting.reopened.v1");
 
     private final JobPostingRepository postings;
+    private final SearchReindexStateRepository reindexStates;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
     private final URI endpoint;
+    private final Clock clock;
 
     public ElasticsearchPostingService(
             JobPostingRepository postings,
+            SearchReindexStateRepository reindexStates,
             ObjectMapper objectMapper,
+            Clock clock,
             @Value("${jobradar.search.elasticsearch-url:http://localhost:9200}") String endpoint) {
         this.postings = postings;
+        this.reindexStates = reindexStates;
         this.objectMapper = objectMapper;
+        this.clock = clock;
         this.endpoint = validatedEndpoint(endpoint);
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
@@ -60,13 +68,33 @@ public class ElasticsearchPostingService {
         JobPosting posting = postings.findById(postingId)
                 .orElseThrow(() -> new NoSuchElementException("Posting not found: " + postingId));
         ensureIndex();
-        Map<String, Object> document = document(posting);
+        indexDocument(WRITE_ALIAS, posting);
+        reindexStates.activeTarget()
+                .filter(target -> !WRITE_ALIAS.equals(target))
+                .ifPresent(target -> indexDocument(target, posting));
+    }
+
+    public synchronized SearchReindexResult reindex() {
+        ensureIndex();
+        String proposed = "jobradar-postings-" + clock.instant().toEpochMilli();
+        String target = reindexStates.beginOrResume(proposed, clock.instant());
+        createIndex(target, false);
+        List<JobPosting> snapshot = postings.findAll();
+        snapshot.forEach(posting -> indexDocument(target, posting));
+        postings.findAll().forEach(posting -> indexDocument(target, posting));
+        request("POST", "/" + target + "/_refresh", null, Set.of(200));
+        swapAliases(target);
+        reindexStates.complete(target, clock.instant());
+        return new SearchReindexResult(target, snapshot.size());
+    }
+
+    private void indexDocument(String index, JobPosting posting) {
         request(
                 "PUT",
-                "/" + INDEX + "/_doc/" + posting.id()
+                "/" + index + "/_doc/" + posting.id()
                         + "?version=" + posting.postingVersion()
                         + "&version_type=external_gte&refresh=false",
-                document,
+                document(posting),
                 Set.of(200, 201, 409));
     }
 
@@ -121,16 +149,25 @@ public class ElasticsearchPostingService {
     public void ensureIndex() {
         HttpResponse<String> head = raw("HEAD", "/" + INDEX, null);
         if (head.statusCode() == 200) {
+            ensureAlias(ALIAS, INDEX);
+            String writeTarget = aliasIndices(ALIAS).stream().findFirst().orElse(INDEX);
+            ensureAlias(WRITE_ALIAS, writeTarget);
             return;
         }
         if (head.statusCode() != 404) {
             throw failure("Elasticsearch index check failed", head.statusCode());
         }
-        Map<String, Object> definition = Map.of(
+        createIndex(INDEX, true);
+    }
+
+    private void createIndex(String index, boolean withAliases) {
+        Map<String, Object> definition = new LinkedHashMap<>();
+        definition.put(
                 "settings",
                 Map.of("analysis", Map.of("analyzer", Map.of(
                         "jobradar_nori",
-                        Map.of("type", "custom", "tokenizer", "nori_tokenizer", "filter", List.of("lowercase"))))),
+                        Map.of("type", "custom", "tokenizer", "nori_tokenizer", "filter", List.of("lowercase"))))));
+        definition.put(
                 "mappings",
                 Map.of("properties", Map.ofEntries(
                         Map.entry("id", Map.of("type", "long")),
@@ -149,15 +186,61 @@ public class ElasticsearchPostingService {
                         Map.entry("publishedAt", Map.of("type", "date")),
                         Map.entry("expiresAt", Map.of("type", "date")),
                         Map.entry("status", Map.of("type", "keyword")),
-                        Map.entry("postingVersion", Map.of("type", "long")))),
-                "aliases",
-                Map.of(ALIAS, Map.of()));
-        HttpResponse<String> created = raw("PUT", "/" + INDEX, definition);
+                        Map.entry("postingVersion", Map.of("type", "long")))));
+        if (withAliases) {
+            definition.put("aliases", Map.of(ALIAS, Map.of(), WRITE_ALIAS, Map.of()));
+        }
+        HttpResponse<String> created = raw("PUT", "/" + index, definition);
         boolean alreadyExists = created.statusCode() == 400
                 && created.body() != null
                 && created.body().contains("resource_already_exists_exception");
         if (created.statusCode() != 200 && !alreadyExists) {
             throw failure("Elasticsearch index creation failed", created.statusCode());
+        }
+    }
+
+    private void ensureAlias(String alias, String index) {
+        HttpResponse<String> response = raw("HEAD", "/_alias/" + alias, null);
+        if (response.statusCode() == 200) {
+            return;
+        }
+        if (response.statusCode() != 404) {
+            throw failure("Elasticsearch alias check failed", response.statusCode());
+        }
+        request(
+                "POST",
+                "/_aliases",
+                Map.of("actions", List.of(Map.of("add", Map.of("index", index, "alias", alias)))),
+                Set.of(200));
+    }
+
+    private void swapAliases(String target) {
+        List<Map<String, Object>> actions = new ArrayList<>();
+        for (String index : aliasIndices(ALIAS)) {
+            actions.add(Map.of("remove", Map.of("index", index, "alias", ALIAS)));
+        }
+        for (String index : aliasIndices(WRITE_ALIAS)) {
+            actions.add(Map.of("remove", Map.of("index", index, "alias", WRITE_ALIAS)));
+        }
+        actions.add(Map.of("add", Map.of("index", target, "alias", ALIAS)));
+        actions.add(Map.of("add", Map.of("index", target, "alias", WRITE_ALIAS)));
+        request("POST", "/_aliases", Map.of("actions", actions), Set.of(200));
+    }
+
+    private Set<String> aliasIndices(String alias) {
+        HttpResponse<String> response = raw("GET", "/_alias/" + alias, null);
+        if (response.statusCode() == 404) {
+            return Set.of();
+        }
+        if (response.statusCode() != 200) {
+            throw failure("Elasticsearch alias lookup failed", response.statusCode());
+        }
+        try {
+            Set<String> indices = new java.util.LinkedHashSet<>();
+            indices.addAll(objectMapper.readTree(response.body()).propertyNames());
+            return Set.copyOf(indices);
+        } catch (JacksonException exception) {
+            throw new SearchUnavailableException("Elasticsearch alias response was invalid", exception);
         }
     }
 

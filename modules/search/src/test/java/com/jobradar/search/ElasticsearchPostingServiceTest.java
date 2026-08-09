@@ -12,11 +12,14 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +29,7 @@ class ElasticsearchPostingServiceTest {
 
     private HttpServer server;
     private final AtomicReference<String> indexedQuery = new AtomicReference<>();
+    private final List<String> indexedPaths = new CopyOnWriteArrayList<>();
     private JobPosting posting;
 
     @BeforeEach
@@ -48,6 +52,10 @@ class ElasticsearchPostingServiceTest {
                 0);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/jobradar-postings-v1", this::indexContext);
+        server.createContext("/jobradar-postings-write", this::indexContext);
+        server.createContext("/jobradar-postings-target", this::indexContext);
+        server.createContext("/_alias/jobradar-postings-read", this::existingAlias);
+        server.createContext("/_alias/jobradar-postings-write", this::existingAlias);
         server.createContext("/jobradar-postings-read/_search", exchange -> respond(
                 exchange,
                 200,
@@ -74,7 +82,9 @@ class ElasticsearchPostingServiceTest {
     void indexesWithExternalVersionAndParsesSearchHits() {
         ElasticsearchPostingService service = new ElasticsearchPostingService(
                 new SinglePostingRepository(posting),
+                new TestSearchReindexStateRepository(),
                 JsonMapper.builder().build(),
+                Clock.fixed(Instant.parse("2026-08-09T00:00:00Z"), ZoneOffset.UTC),
                 "http://127.0.0.1:" + server.getAddress().getPort());
         EventEnvelope event = new EventEnvelope(
                 UUID.randomUUID(),
@@ -103,14 +113,52 @@ class ElasticsearchPostingServiceTest {
                 });
     }
 
+    @Test
+    void dualWritesEventsWhileAReindexTargetIsActive() {
+        TestSearchReindexStateRepository states = new TestSearchReindexStateRepository();
+        states.beginOrResume("jobradar-postings-target", Instant.parse("2026-08-09T00:00:00Z"));
+        ElasticsearchPostingService service = new ElasticsearchPostingService(
+                new SinglePostingRepository(posting),
+                states,
+                JsonMapper.builder().build(),
+                Clock.fixed(Instant.parse("2026-08-09T00:00:00Z"), ZoneOffset.UTC),
+                "http://127.0.0.1:" + server.getAddress().getPort());
+
+        service.project(new EventEnvelope(
+                UUID.randomUUID(),
+                "posting.updated.v1",
+                1,
+                Instant.parse("2026-08-09T00:00:00Z"),
+                UUID.randomUUID(),
+                "JobPosting",
+                posting.id(),
+                posting.postingVersion(),
+                Map.of("postingId", posting.id(), "postingVersion", posting.postingVersion())));
+
+        assertThat(indexedPaths)
+                .contains(
+                        "/jobradar-postings-write/_doc/10",
+                        "/jobradar-postings-target/_doc/10");
+    }
+
     private void indexContext(HttpExchange exchange) throws IOException {
         if ("HEAD".equals(exchange.getRequestMethod())) {
             exchange.sendResponseHeaders(200, -1);
             exchange.close();
             return;
         }
+        indexedPaths.add(exchange.getRequestURI().getPath());
         indexedQuery.set(exchange.getRequestURI().getQuery());
         respond(exchange, 201, "{\"result\":\"created\"}");
+    }
+
+    private void existingAlias(HttpExchange exchange) throws IOException {
+        if ("HEAD".equals(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+            return;
+        }
+        respond(exchange, 200, "{\"jobradar-postings-v1\":{\"aliases\":{}}}");
     }
 
     private static void respond(HttpExchange exchange, int status, String body) throws IOException {
