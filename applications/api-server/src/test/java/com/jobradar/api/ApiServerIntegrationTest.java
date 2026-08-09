@@ -3,18 +3,26 @@ package com.jobradar.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jobradar.JobRadarApiApplication;
+import com.jobradar.identity.AccessTokenService;
+import com.jobradar.identity.UserAccount;
+import com.jobradar.identity.UserAccountRepository;
+import com.jobradar.identity.UserRole;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -30,7 +38,10 @@ import tools.jackson.databind.ObjectMapper;
         properties = {
             "spring.jpa.hibernate.ddl-auto=validate",
             "spring.jpa.open-in-view=false",
-            "spring.flyway.enabled=true"
+            "spring.flyway.enabled=true",
+            "jobradar.identity.jwt-secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "jobradar.identity.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "jobradar.identity.allowed-origins=http://localhost:3000"
         })
 class ApiServerIntegrationTest {
 
@@ -57,6 +68,17 @@ class ApiServerIntegrationTest {
     @Autowired
     ObjectMapper objectMapper;
 
+    @Autowired
+    UserAccountRepository userAccountRepository;
+
+    @Autowired
+    PasswordEncoder passwordEncoder;
+
+    @Autowired
+    AccessTokenService accessTokenService;
+
+    String adminAccessToken;
+
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .build();
@@ -64,9 +86,16 @@ class ApiServerIntegrationTest {
     @BeforeEach
     void cleanDatabase() {
         jdbcTemplate.update("DELETE FROM outbox_events");
+        jdbcTemplate.update("DELETE FROM refresh_tokens");
+        jdbcTemplate.update("DELETE FROM email_verifications");
+        jdbcTemplate.update("DELETE FROM users");
         jdbcTemplate.update("DELETE FROM crawl_runs");
         jdbcTemplate.update("DELETE FROM job_sources");
         jdbcTemplate.update("DELETE FROM companies");
+        adminAccessToken = accessTokenService.issue(persistedUser(
+                        "admin@example.com", "admin password value", UserRole.ADMIN))
+                .token()
+                .value();
     }
 
     @Test
@@ -110,6 +139,7 @@ class ApiServerIntegrationTest {
     @Test
     void returnsStructuredErrorWithGeneratedCorrelationId() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(uri("/api/admin/crawl-runs/999999"))
+                .header("Authorization", "Bearer " + adminAccessToken)
                 .GET()
                 .build();
 
@@ -123,14 +153,121 @@ class ApiServerIntegrationTest {
         assertThat(response.headers().firstValue(CorrelationIdFilter.HEADER)).isPresent();
     }
 
+    @Test
+    void adminEndpointsRequireAnAdminBearerToken() throws Exception {
+        HttpResponse<String> anonymous = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/admin/companies")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        String userToken = accessTokenService.issue(persistedUser(
+                        "user@example.com", "ordinary password", UserRole.USER))
+                .token()
+                .value();
+        HttpResponse<String> ordinaryUser = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/admin/companies"))
+                        .header("Authorization", "Bearer " + userToken)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(anonymous.statusCode()).isEqualTo(401);
+        assertThat(ordinaryUser.statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void loginUsesSecureCookiesAndRefreshRequiresDoubleSubmitCsrfAndAllowedOrigin()
+            throws Exception {
+        HttpResponse<String> login = unauthenticatedPost(
+                "/api/v1/auth/login",
+                "{\"email\":\"admin@example.com\",\"password\":\"admin password value\"}");
+        Map<String, String> cookies = cookies(login);
+
+        assertThat(login.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(login.body()).get("accessToken").textValue()).isNotBlank();
+        assertThat(login.headers().allValues("set-cookie"))
+                .anySatisfy(cookie -> assertThat(cookie)
+                        .contains("jobradar_refresh=")
+                        .contains("HttpOnly")
+                        .contains("Secure")
+                        .contains("SameSite=Strict"))
+                .anySatisfy(cookie -> assertThat(cookie)
+                        .contains("jobradar_csrf=")
+                        .doesNotContain("HttpOnly"));
+
+        String cookieHeader = cookies.entrySet().stream()
+                .map(entry -> entry.getKey() + "=" + entry.getValue())
+                .collect(Collectors.joining("; "));
+        HttpResponse<String> missingCsrf = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/auth/refresh"))
+                        .header("Cookie", cookieHeader)
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> badOrigin = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/auth/refresh"))
+                        .header("Cookie", cookieHeader)
+                        .header("X-CSRF-Token", cookies.get("jobradar_csrf"))
+                        .header("Origin", "https://attacker.example")
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> refreshed = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/auth/refresh"))
+                        .header("Cookie", cookieHeader)
+                        .header("X-CSRF-Token", cookies.get("jobradar_csrf"))
+                        .header("Origin", "http://localhost:3000")
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(missingCsrf.statusCode()).isEqualTo(403);
+        assertThat(badOrigin.statusCode()).isEqualTo(403);
+        assertThat(refreshed.statusCode()).isEqualTo(200);
+        assertThat(cookies(refreshed).get("jobradar_refresh"))
+                .isNotEqualTo(cookies.get("jobradar_refresh"));
+    }
+
+    @Test
+    void publicPostingListDoesNotRequireAuthentication() throws Exception {
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/postings")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(response.body()).isArray()).isTrue();
+    }
+
     private HttpResponse<String> post(String path, String body, UUID correlationId)
             throws Exception {
         HttpRequest request = HttpRequest.newBuilder(uri(path))
                 .header("Content-Type", "application/json")
                 .header(CorrelationIdFilter.HEADER, correlationId.toString())
+                .header("Authorization", "Bearer " + adminAccessToken)
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> unauthenticatedPost(String path, String body) throws Exception {
+        return httpClient.send(
+                HttpRequest.newBuilder(uri(path))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private Map<String, String> cookies(HttpResponse<?> response) {
+        return response.headers().allValues("set-cookie").stream()
+                .map(value -> value.substring(0, value.indexOf(';')))
+                .map(value -> value.split("=", 2))
+                .collect(Collectors.toMap(parts -> parts[0], parts -> parts[1]));
+    }
+
+    private UserAccount persistedUser(String email, String password, UserRole role) {
+        Instant now = Instant.now();
+        return userAccountRepository.save(UserAccount.signup(
+                        email, passwordEncoder.encode(password), role, now)
+                .verifyEmail(now));
     }
 
     private URI uri(String path) {

@@ -54,6 +54,9 @@ services:
       DATABASE_URL: jdbc:mysql://mysql:3306/jobradar
       DATABASE_USERNAME: ${MYSQL_USER:-jobradar}
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-jobradar-local}
+      IDENTITY_JWT_SECRET: ${IDENTITY_JWT_SECRET:?Set IDENTITY_JWT_SECRET to a Base64 32-byte value}
+      IDENTITY_ENCRYPTION_KEY: ${IDENTITY_ENCRYPTION_KEY:?Set IDENTITY_ENCRYPTION_KEY to a Base64 32-byte value}
+      IDENTITY_ALLOWED_ORIGINS: ${IDENTITY_ALLOWED_ORIGINS:-http://localhost:3000}
       SERVER_PORT: 8080
     ports:
       - "8080:8080"

@@ -1,5 +1,11 @@
 package com.jobradar.api;
 
+import com.jobradar.identity.EmailAlreadyRegisteredException;
+import com.jobradar.identity.InvalidCredentialsException;
+import com.jobradar.identity.InvalidRefreshTokenException;
+import com.jobradar.identity.InvalidVerificationTokenException;
+import com.jobradar.identity.RefreshTokenReuseDetectedException;
+import com.jobradar.identity.VerificationRateLimitedException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.util.NoSuchElementException;
@@ -50,6 +56,35 @@ public class ApiExceptionHandler {
                 "CONFLICT",
                 "The resource conflicts with existing data",
                 request);
+    }
+
+    @ExceptionHandler(EmailAlreadyRegisteredException.class)
+    ResponseEntity<ApiError> emailConflict(
+            EmailAlreadyRegisteredException exception, HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "EMAIL_ALREADY_REGISTERED", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    ResponseEntity<ApiError> invalidCredentials(
+            InvalidCredentialsException exception, HttpServletRequest request) {
+        return error(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(InvalidVerificationTokenException.class)
+    ResponseEntity<ApiError> invalidVerification(
+            InvalidVerificationTokenException exception, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "INVALID_VERIFICATION_TOKEN", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler({InvalidRefreshTokenException.class, RefreshTokenReuseDetectedException.class})
+    ResponseEntity<ApiError> invalidRefresh(RuntimeException exception, HttpServletRequest request) {
+        return error(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(VerificationRateLimitedException.class)
+    ResponseEntity<ApiError> verificationRateLimited(
+            VerificationRateLimitedException exception, HttpServletRequest request) {
+        return error(HttpStatus.TOO_MANY_REQUESTS, "VERIFICATION_RATE_LIMITED", exception.getMessage(), request);
     }
 
     private ResponseEntity<ApiError> error(

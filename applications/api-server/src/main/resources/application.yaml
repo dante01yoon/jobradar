@@ -21,3 +21,10 @@ management:
     health:
       probes:
         enabled: true
+
+jobradar:
+  identity:
+    enabled: true
+    jwt-secret: ${IDENTITY_JWT_SECRET}
+    encryption-key: ${IDENTITY_ENCRYPTION_KEY}
+    allowed-origins: ${IDENTITY_ALLOWED_ORIGINS:http://localhost:3000}

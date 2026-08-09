@@ -6,9 +6,11 @@ dependencies {
     implementation(project(":modules:company"))
     implementation(project(":modules:scheduling"))
     implementation(project(":modules:posting"))
+    implementation(project(":modules:identity"))
     implementation(project(":platform:mysql"))
     implementation(project(":platform:observability"))
     implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework:spring-tx")
 
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
