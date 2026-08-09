@@ -86,6 +86,7 @@ class ApiServerIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
+        jdbcTemplate.update("DELETE FROM dead_letter_events");
         jdbcTemplate.update("DELETE FROM daily_skill_stats");
         jdbcTemplate.update("DELETE FROM analytics_posting_events");
         jdbcTemplate.update("DELETE FROM posting_skills");
@@ -183,6 +184,34 @@ class ApiServerIntegrationTest {
 
         assertThat(anonymous.statusCode()).isEqualTo(401);
         assertThat(ordinaryUser.statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void deadLetterAdminEndpointRequiresAdminRole() throws Exception {
+        String userToken = accessTokenService.issue(persistedUser(
+                        "dead-letter-user@example.com", "ordinary password", UserRole.USER))
+                .token()
+                .value();
+        HttpResponse<String> anonymous = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/admin/dead-letters")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> ordinaryUser = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/admin/dead-letters"))
+                        .header("Authorization", "Bearer " + userToken)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> admin = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/admin/dead-letters"))
+                        .header("Authorization", "Bearer " + adminAccessToken)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(anonymous.statusCode()).isEqualTo(401);
+        assertThat(ordinaryUser.statusCode()).isEqualTo(403);
+        assertThat(admin.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(admin.body()).isArray()).isTrue();
     }
 
     @Test

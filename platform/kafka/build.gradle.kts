@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     api(project(":modules:outbox"))
+    implementation(project(":modules:deadletter"))
     implementation(project(":modules:collection"))
     implementation(project(":modules:posting"))
     implementation(project(":modules:notification"))

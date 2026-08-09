@@ -12,6 +12,7 @@ dependencies {
     api(project(":modules:subscription"))
     api(project(":modules:notification"))
     api(project(":modules:analytics"))
+    api(project(":modules:deadletter"))
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-jackson")

@@ -35,6 +35,7 @@ include(
     ":modules:search",
     ":modules:analytics",
     ":modules:cache",
+    ":modules:deadletter",
     ":adapters:source-fixture",
     ":adapters:source-api",
     ":platform:mysql",

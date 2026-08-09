@@ -11,6 +11,9 @@ import com.jobradar.collection.CollectedPostingStagingRepository;
 import com.jobradar.collection.CollectionFinalizationService;
 import com.jobradar.collection.CollectionResult;
 import com.jobradar.collection.CollectorOutcome;
+import com.jobradar.deadletter.DeadLetterEvent;
+import com.jobradar.deadletter.DeadLetterRepository;
+import com.jobradar.deadletter.DeadLetterStatus;
 import com.jobradar.company.Company;
 import com.jobradar.company.CompanyRepository;
 import com.jobradar.company.JobSource;
@@ -184,8 +187,12 @@ class FoundationPersistenceIntegrationTest {
     @Autowired
     DailyAnalyticsSnapshotService dailyAnalyticsSnapshotService;
 
+    @Autowired
+    DeadLetterRepository deadLetterRepository;
+
     @BeforeEach
     void cleanDatabase() {
+        jdbcTemplate.update("DELETE FROM dead_letter_events");
         jdbcTemplate.update("DELETE FROM daily_skill_stats");
         jdbcTemplate.update("DELETE FROM analytics_posting_events");
         jdbcTemplate.update("DELETE FROM posting_skills");
@@ -210,6 +217,54 @@ class FoundationPersistenceIntegrationTest {
         jdbcTemplate.update("DELETE FROM crawl_runs");
         jdbcTemplate.update("DELETE FROM job_sources");
         jdbcTemplate.update("DELETE FROM companies");
+    }
+
+    @Test
+    void deadLetterRecordingAndReplayClaimsAreIdempotentAndLeased() {
+        UUID eventId = UUID.randomUUID();
+        DeadLetterEvent proposed = new DeadLetterEvent(
+                null,
+                "posting.created.v1",
+                1,
+                99,
+                "jobradar-analytics",
+                eventId,
+                "42",
+                "{\"eventId\":\"" + eventId + "\"}",
+                IllegalStateException.class.getName(),
+                "projection failed",
+                4,
+                DeadLetterStatus.PENDING,
+                null,
+                NOW,
+                null,
+                0);
+
+        DeadLetterEvent first = deadLetterRepository.recordIfAbsent(proposed);
+        DeadLetterEvent duplicate = deadLetterRepository.recordIfAbsent(proposed);
+        DeadLetterEvent claimed = deadLetterRepository
+                .claimForReplay(first.id(), NOW, Duration.ofMinutes(2))
+                .orElseThrow();
+
+        assertThat(duplicate.id()).isEqualTo(first.id());
+        assertThat(claimed.status()).isEqualTo(DeadLetterStatus.REPLAYING);
+        assertThat(deadLetterRepository.claimForReplay(
+                        first.id(), NOW.plus(Duration.ofMinutes(1)), Duration.ofMinutes(2)))
+                .isEmpty();
+        assertThat(deadLetterRepository.claimForReplay(
+                        first.id(), NOW.plus(Duration.ofMinutes(3)), Duration.ofMinutes(2)))
+                .isPresent();
+
+        deadLetterRepository.markReplayed(first.id(), NOW.plus(Duration.ofMinutes(4)));
+        assertThat(deadLetterRepository.findAll(10))
+                .singleElement()
+                .satisfies(deadLetter -> {
+                    assertThat(deadLetter.status()).isEqualTo(DeadLetterStatus.REPLAYED);
+                    assertThat(deadLetter.eventId()).isEqualTo(eventId);
+                });
+        assertThat(deadLetterRepository.claimForReplay(
+                        first.id(), NOW.plus(Duration.ofMinutes(10)), Duration.ofMinutes(2)))
+                .isEmpty();
     }
 
     @Test

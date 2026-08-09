@@ -52,7 +52,7 @@ public class SecurityConfiguration {
                                 "/actuator/info",
                                 "/actuator/prometheus")
                         .permitAll()
-                        .requestMatchers("/api/admin/**")
+                        .requestMatchers("/api/admin/**", "/api/v1/admin/**")
                         .hasRole("ADMIN")
                         .anyRequest()
                         .authenticated())

@@ -23,7 +23,8 @@ class ModuleBoundaryTest {
                         "com.jobradar.posting..",
                         "com.jobradar.outbox..",
                         "com.jobradar.analytics..",
-                        "com.jobradar.cache..")
+                        "com.jobradar.cache..",
+                        "com.jobradar.deadletter..")
                 .should()
                 .dependOnClassesThat()
                 .resideInAnyPackage(
