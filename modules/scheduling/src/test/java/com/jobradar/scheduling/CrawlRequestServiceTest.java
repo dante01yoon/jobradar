@@ -33,8 +33,10 @@ class CrawlRequestServiceTest {
                 sources,
                 runs,
                 outbox,
+                (companyId, recentSince) -> CrawlPrioritySignals.empty(),
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                Duration.ofSeconds(30));
+                Duration.ofSeconds(30),
+                Duration.ofDays(14));
         UUID correlationId = UUID.randomUUID();
 
         CrawlRun run = service.requestNow(5L, "admin", correlationId);
@@ -51,6 +53,7 @@ class CrawlRequestServiceTest {
                     assertThat(event.aggregateVersion()).isEqualTo(1L);
                     assertThat(event.correlationId()).isEqualTo(correlationId);
                     assertThat(event.payload()).containsEntry("jobSourceId", 5L);
+                    assertThat(event.payload()).containsEntry("priority", "LOW");
                 });
     }
 

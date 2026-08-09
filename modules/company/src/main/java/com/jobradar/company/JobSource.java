@@ -91,6 +91,11 @@ public record JobSource(
     }
 
     public JobSource schedule(String owner, Instant now, Duration leaseDuration) {
+        return schedule(owner, now, leaseDuration, crawlInterval);
+    }
+
+    public JobSource schedule(
+            String owner, Instant now, Duration leaseDuration, Duration nextInterval) {
         if (!enabled) {
             throw new IllegalStateException("Disabled job source cannot be scheduled");
         }
@@ -101,6 +106,9 @@ public record JobSource(
         if (leaseDuration == null || leaseDuration.isZero() || leaseDuration.isNegative()) {
             throw new IllegalArgumentException("Lease duration must be positive");
         }
+        if (nextInterval == null || nextInterval.isZero() || nextInterval.isNegative()) {
+            throw new IllegalArgumentException("Next crawl interval must be positive");
+        }
         return new JobSource(
                 id,
                 companyId,
@@ -108,8 +116,8 @@ public record JobSource(
                 externalCompanyKey,
                 configuration,
                 true,
-                crawlInterval,
-                now.plus(crawlInterval),
+                nextInterval,
+                now.plus(nextInterval),
                 owner,
                 now.plus(leaseDuration),
                 lastScheduledGeneration + 1,

@@ -55,6 +55,7 @@ import com.jobradar.posting.NormalizedPosting;
 import com.jobradar.posting.ProcessingIntakeOutcome;
 import com.jobradar.posting.ProcessingService;
 import com.jobradar.scheduling.CrawlRequestService;
+import com.jobradar.scheduling.CrawlPriorityRepository;
 import com.jobradar.scheduling.CrawlResult;
 import com.jobradar.scheduling.CrawlRun;
 import com.jobradar.scheduling.CrawlRunRepository;
@@ -132,6 +133,9 @@ class FoundationPersistenceIntegrationTest {
 
     @Autowired
     CrawlRequestService crawlRequestService;
+
+    @Autowired
+    CrawlPriorityRepository crawlPriorityRepository;
 
     @Autowired
     CollectionFinalizationService collectionFinalizationService;
@@ -300,6 +304,58 @@ class FoundationPersistenceIntegrationTest {
 
         searchReindexStateRepository.complete(first, NOW.plusSeconds(2));
         assertThat(searchReindexStateRepository.activeTarget()).isEmpty();
+    }
+
+    @Test
+    void recentPostingSignalsChangeTheNextCrawlInterval() {
+        Company activeCompany = companyRepository.save(
+                Company.create("Priority active " + UUID.randomUUID(), NOW));
+        Company quietCompany = companyRepository.save(
+                Company.create("Priority quiet " + UUID.randomUUID(), NOW));
+        JobSource activeSource = jobSourceRepository.save(JobSource.create(
+                activeCompany.id(),
+                SourceType.FIXTURE,
+                "priority-active-" + UUID.randomUUID(),
+                Map.of("fixture", "fixtures/openai-jobs.json"),
+                Duration.ofHours(1),
+                NOW));
+        JobSource quietSource = jobSourceRepository.save(JobSource.create(
+                quietCompany.id(),
+                SourceType.FIXTURE,
+                "priority-quiet-" + UUID.randomUUID(),
+                Map.of("fixture", "fixtures/openai-jobs.json"),
+                Duration.ofHours(1),
+                NOW));
+        postingRepository.save(JobPosting.create(new NormalizedPosting(
+                activeCompany.id(),
+                "priority-posting",
+                "priority-source",
+                "https://example.com/jobs/priority",
+                "Backend Engineer",
+                "Build distributed systems",
+                "Remote",
+                2,
+                5,
+                "2+ years",
+                "FULL_TIME",
+                NOW,
+                null,
+                "5".repeat(64),
+                "6".repeat(64)), NOW));
+
+        assertThat(crawlPriorityRepository.load(activeCompany.id(), NOW.minus(Duration.ofDays(14))))
+                .satisfies(signals -> {
+                    assertThat(signals.recentPostings()).isEqualTo(1);
+                    assertThat(signals.maximumRecentPostings()).isEqualTo(1);
+                });
+
+        crawlRequestService.requestNow(activeSource.id(), "scheduler", UUID.randomUUID());
+        crawlRequestService.requestNow(quietSource.id(), "scheduler", UUID.randomUUID());
+
+        assertThat(jobSourceRepository.findById(activeSource.id()).orElseThrow().crawlInterval())
+                .isBetween(Duration.ofMinutes(54), Duration.ofMinutes(66));
+        assertThat(jobSourceRepository.findById(quietSource.id()).orElseThrow().crawlInterval())
+                .isBetween(Duration.ofMinutes(324), Duration.ofMinutes(396));
     }
 
     @Test
@@ -1044,8 +1100,11 @@ class FoundationPersistenceIntegrationTest {
                 jobSourceRepository,
                 crawlRunRepository,
                 failingOutbox,
+                (companyId, recentSince) ->
+                        com.jobradar.scheduling.CrawlPrioritySignals.empty(),
                 java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC),
-                Duration.ofSeconds(30));
+                Duration.ofSeconds(30),
+                Duration.ofDays(14));
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
         assertThatThrownBy(() -> transaction.executeWithoutResult(
