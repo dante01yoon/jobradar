@@ -1,0 +1,30 @@
+{
+  "adapterVersion": "fixture:1.0.0",
+  "result": "FULL_SUCCESS",
+  "postings": [
+    {
+      "externalPostingId": "openai-backend-001",
+      "sourceUrl": "https://example.com/careers/openai-backend-001",
+      "applyUrl": "https://example.com/apply/openai-backend-001?utm_source=fixture",
+      "title": "Backend Engineer",
+      "description": "Build reliable Java and Kafka services.",
+      "location": "Remote",
+      "career": "3+ years",
+      "employmentType": "FULL_TIME",
+      "publishedAt": "2026-08-01T12:00:00Z",
+      "expiresAt": "2026-09-01T12:00:00Z"
+    },
+    {
+      "externalPostingId": null,
+      "sourceUrl": "https://example.com/careers/platform-engineer?utm_source=fixture",
+      "applyUrl": "https://example.com/apply/platform-engineer",
+      "title": "Platform Engineer",
+      "description": "Operate MySQL, Kafka, and observability platforms.",
+      "location": "New York, NY",
+      "career": "5+ years",
+      "employmentType": "FULL_TIME",
+      "publishedAt": "2026-08-02T12:00:00Z",
+      "expiresAt": null
+    }
+  ]
+}

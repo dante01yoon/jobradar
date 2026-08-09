@@ -14,7 +14,12 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 @EnableAutoConfiguration
 @EntityScan(basePackages = "com.jobradar.mysql")
 @EnableJpaRepositories(basePackages = "com.jobradar.mysql")
-@ComponentScan(basePackages = {"com.jobradar.mysql", "com.jobradar.scheduling"})
+@ComponentScan(
+        basePackages = {
+            "com.jobradar.mysql",
+            "com.jobradar.scheduling",
+            "com.jobradar.collection"
+        })
 class MySqlTestApplication {
 
     @Bean

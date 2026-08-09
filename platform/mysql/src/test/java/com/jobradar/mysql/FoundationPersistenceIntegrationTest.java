@@ -3,6 +3,11 @@ package com.jobradar.mysql;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.jobradar.collection.CollectedPosting;
+import com.jobradar.collection.CollectedPostingStagingRepository;
+import com.jobradar.collection.CollectionFinalizationService;
+import com.jobradar.collection.CollectionResult;
+import com.jobradar.collection.CollectorOutcome;
 import com.jobradar.company.Company;
 import com.jobradar.company.CompanyRepository;
 import com.jobradar.company.JobSource;
@@ -14,8 +19,10 @@ import com.jobradar.outbox.OutboxRepository;
 import com.jobradar.outbox.OutboxStatus;
 import com.jobradar.outbox.ProcessedEventRepository;
 import com.jobradar.scheduling.CrawlRequestService;
+import com.jobradar.scheduling.CrawlResult;
 import com.jobradar.scheduling.CrawlRun;
 import com.jobradar.scheduling.CrawlRunRepository;
+import com.jobradar.scheduling.CrawlRunStatus;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -82,6 +89,12 @@ class FoundationPersistenceIntegrationTest {
 
     @Autowired
     CrawlRequestService crawlRequestService;
+
+    @Autowired
+    CollectionFinalizationService collectionFinalizationService;
+
+    @Autowired
+    CollectedPostingStagingRepository stagingRepository;
 
     @Autowired
     PlatformTransactionManager transactionManager;
@@ -265,7 +278,75 @@ class FoundationPersistenceIntegrationTest {
                         "SELECT COUNT(*) FROM crawl_runs WHERE job_source_id = ?",
                         Long.class,
                         source.id()))
-                .isZero();
+                    .isZero();
+    }
+
+    @Test
+    void finalizesCollectionWithDurableStagingAndIdempotentReferenceEvent() {
+        JobSource source = persistedSource("collection");
+        CrawlRun run = crawlRequestService.requestNow(source.id(), "admin", UUID.randomUUID());
+        assertThat(crawlRunRepository.tryStartCollection(
+                        run.id(), NOW.plusSeconds(1), NOW.minus(Duration.ofMinutes(10))))
+                .isTrue();
+        UUID sourceEventId = UUID.randomUUID();
+        CollectionResult result = new CollectionResult(
+                CrawlResult.FULL_SUCCESS,
+                java.util.List.of(
+                        posting("external:one", "one"),
+                        posting("external:two", "two")),
+                "fixture:1.0.0");
+
+        CollectorOutcome first = collectionFinalizationService.complete(
+                run.id(), sourceEventId, result, NOW.plusSeconds(2));
+        CollectorOutcome duplicate = collectionFinalizationService.complete(
+                run.id(), sourceEventId, result, NOW.plusSeconds(3));
+
+        assertThat(first).isEqualTo(CollectorOutcome.COMPLETED);
+        assertThat(duplicate).isEqualTo(CollectorOutcome.ALREADY_HANDLED);
+        assertThat(stagingRepository.countByCrawlRunId(run.id())).isEqualTo(2);
+        assertThat(crawlRunRepository.findById(run.id()))
+                .get()
+                .satisfies(completed -> {
+                    assertThat(completed.status()).isEqualTo(CrawlRunStatus.COLLECTED_FULL);
+                    assertThat(completed.itemCount()).isEqualTo(2);
+                    assertThat(completed.adapterVersion()).isEqualTo("fixture:1.0.0");
+                });
+
+        UUID completedEventId = jdbcTemplate.queryForObject(
+                """
+                SELECT event_id
+                FROM outbox_events
+                WHERE aggregate_id = ? AND event_type = 'crawl.completed.v1'
+                """,
+                (resultSet, rowNumber) -> UUID.fromString(resultSet.getString(1)),
+                run.id());
+        assertThat(outboxRepository.findByEventId(completedEventId))
+                .get()
+                .extracting(OutboxMessage::event)
+                .satisfies(event -> {
+                    assertThat(event.payload())
+                            .containsEntry("result", "FULL_SUCCESS")
+                            .doesNotContainKeys("postings", "items", "description");
+                    assertThat(((Number) event.payload().get("crawlRunId")).longValue())
+                            .isEqualTo(run.id());
+                    assertThat(event.payload().toString()).hasSizeLessThan(512);
+                });
+    }
+
+    private static CollectedPosting posting(String sourceItemKey, String slug) {
+        return new CollectedPosting(
+                sourceItemKey,
+                slug,
+                "https://example.com/jobs/" + slug,
+                "https://example.com/apply/" + slug,
+                "Backend Engineer " + slug,
+                "Build reliable systems " + slug,
+                "Remote",
+                "3+ years",
+                "FULL_TIME",
+                NOW.minus(Duration.ofDays(1)),
+                NOW.plus(Duration.ofDays(30)),
+                Map.of("source", "integration-test"));
     }
 
     private JobSource persistedSource(String prefix) {

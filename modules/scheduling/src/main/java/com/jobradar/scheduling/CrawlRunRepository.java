@@ -1,5 +1,6 @@
 package com.jobradar.scheduling;
 
+import java.time.Instant;
 import java.util.Optional;
 
 public interface CrawlRunRepository {
@@ -9,4 +10,6 @@ public interface CrawlRunRepository {
     Optional<CrawlRun> findById(long id);
 
     Optional<CrawlRun> findByJobSourceIdAndGeneration(long jobSourceId, long generation);
+
+    boolean tryStartCollection(long crawlRunId, Instant now, Instant staleBefore);
 }

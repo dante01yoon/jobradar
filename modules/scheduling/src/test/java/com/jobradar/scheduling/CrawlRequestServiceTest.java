@@ -135,6 +135,11 @@ class CrawlRequestServiceTest {
                     .filter(run -> run.jobSourceId() == jobSourceId && run.generation() == generation)
                     .findFirst();
         }
+
+        @Override
+        public boolean tryStartCollection(long crawlRunId, Instant now, Instant staleBefore) {
+            return false;
+        }
     }
 
     private static final class CapturingOutboxRepository implements OutboxRepository {

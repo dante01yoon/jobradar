@@ -1,0 +1,18 @@
+{
+  "adapterVersion": "fixture:test",
+  "result": "FULL_SUCCESS",
+  "postings": [
+    {
+      "externalPostingId": "duplicate-1",
+      "sourceUrl": "https://example.com/jobs/duplicate-1",
+      "title": "Backend Engineer",
+      "description": "First copy"
+    },
+    {
+      "externalPostingId": "duplicate-1",
+      "sourceUrl": "https://example.com/jobs/duplicate-1?utm_source=duplicate",
+      "title": "Senior Backend Engineer",
+      "description": "Second copy"
+    }
+  ]
+}

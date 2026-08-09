@@ -2,8 +2,10 @@ package com.jobradar.mysql.scheduling;
 
 import com.jobradar.scheduling.CrawlRun;
 import com.jobradar.scheduling.CrawlRunRepository;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class CrawlRunPersistenceAdapter implements CrawlRunRepository {
@@ -29,5 +31,11 @@ public class CrawlRunPersistenceAdapter implements CrawlRunRepository {
         return repository
                 .findByJobSourceIdAndGeneration(jobSourceId, generation)
                 .map(CrawlRunEntity::toDomain);
+    }
+
+    @Override
+    @Transactional
+    public boolean tryStartCollection(long crawlRunId, Instant now, Instant staleBefore) {
+        return repository.tryStartCollection(crawlRunId, now, staleBefore) == 1;
     }
 }
