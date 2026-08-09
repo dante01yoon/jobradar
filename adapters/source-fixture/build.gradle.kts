@@ -4,6 +4,6 @@ plugins {
 
 dependencies {
     implementation(project(":modules:collection"))
-    implementation("com.fasterxml.jackson.core:jackson-databind")
+    implementation("org.springframework.boot:spring-boot-starter-jackson")
     implementation("org.springframework:spring-context")
 }
