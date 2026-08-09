@@ -4,7 +4,10 @@ plugins {
 
 dependencies {
     api(project(":modules:outbox"))
-    implementation("org.springframework.kafka:spring-kafka")
+    implementation(project(":modules:collection"))
+    implementation(project(":modules:posting"))
+    implementation("org.springframework.boot:spring-boot-starter-jackson")
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
     testImplementation("org.springframework.kafka:spring-kafka-test")
     testImplementation("org.testcontainers:testcontainers-kafka")
 }

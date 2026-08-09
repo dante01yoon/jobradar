@@ -43,4 +43,10 @@ public class CrawlRunPersistenceAdapter implements CrawlRunRepository {
     public boolean tryStartCollection(long crawlRunId, Instant now, Instant staleBefore) {
         return repository.tryStartCollection(crawlRunId, now, staleBefore) == 1;
     }
+
+    @Override
+    @Transactional
+    public boolean releaseCollectionForRetry(long crawlRunId, Instant now) {
+        return repository.releaseCollectionForRetry(crawlRunId, now) == 1;
+    }
 }

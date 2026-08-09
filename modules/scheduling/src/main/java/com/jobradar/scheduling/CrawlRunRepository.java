@@ -14,4 +14,6 @@ public interface CrawlRunRepository {
     Optional<CrawlRun> findByJobSourceIdAndGeneration(long jobSourceId, long generation);
 
     boolean tryStartCollection(long crawlRunId, Instant now, Instant staleBefore);
+
+    boolean releaseCollectionForRetry(long crawlRunId, Instant now);
 }

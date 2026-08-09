@@ -33,4 +33,16 @@ interface CrawlRunJpaRepository extends JpaRepository<CrawlRunEntity, Long> {
             @Param("id") long id,
             @Param("now") Instant now,
             @Param("staleBefore") Instant staleBefore);
+
+    @Modifying
+    @Query(
+            value = """
+                    UPDATE crawl_runs
+                    SET status = 'REQUESTED',
+                        updated_at = :now,
+                        version = version + 1
+                    WHERE id = :id AND status = 'COLLECTING'
+                    """,
+            nativeQuery = true)
+    int releaseCollectionForRetry(@Param("id") long id, @Param("now") Instant now);
 }

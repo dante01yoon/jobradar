@@ -145,6 +145,11 @@ class CrawlRequestServiceTest {
         public boolean tryStartCollection(long crawlRunId, Instant now, Instant staleBefore) {
             return false;
         }
+
+        @Override
+        public boolean releaseCollectionForRetry(long crawlRunId, Instant now) {
+            return false;
+        }
     }
 
     private static final class CapturingOutboxRepository implements OutboxRepository {

@@ -196,6 +196,32 @@ class FoundationPersistenceIntegrationTest {
     }
 
     @Test
+    void concurrentRelaysCannotClaimTheSameOutboxRow() throws Exception {
+        outboxRepository.append(event(91L, 1L), NOW);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<java.util.List<OutboxMessage>> first = executor.submit(() -> {
+                start.await();
+                return outboxRepository.claimAvailable(
+                        NOW, 1, "relay-concurrent-1", Duration.ofSeconds(30));
+            });
+            Future<java.util.List<OutboxMessage>> second = executor.submit(() -> {
+                start.await();
+                return outboxRepository.claimAvailable(
+                        NOW, 1, "relay-concurrent-2", Duration.ofSeconds(30));
+            });
+            start.countDown();
+
+            assertThat(java.util.stream.Stream.concat(
+                            first.get().stream(), second.get().stream()))
+                    .hasSize(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void databaseRejectsDuplicateAggregateVersionAndEventType() {
         long aggregateId = Math.abs(UUID.randomUUID().getMostSignificantBits());
         outboxRepository.append(event(aggregateId, 1L), NOW);
@@ -348,6 +374,25 @@ class FoundationPersistenceIntegrationTest {
                             .isEqualTo(run.id());
                     assertThat(event.payload().toString()).hasSizeLessThan(512);
                 });
+    }
+
+    @Test
+    void releasesRetryableCollectionSoTheSameEventCanBeAttemptedAgain() {
+        JobSource source = persistedSource("collection-retry");
+        CrawlRun run = crawlRequestService.requestNow(source.id(), "admin", UUID.randomUUID());
+
+        assertThat(crawlRunRepository.tryStartCollection(
+                        run.id(), NOW, NOW.minus(Duration.ofMinutes(10))))
+                .isTrue();
+        assertThat(crawlRunRepository.releaseCollectionForRetry(run.id(), NOW.plusSeconds(1)))
+                .isTrue();
+        assertThat(crawlRunRepository.findById(run.id()))
+                .get()
+                .extracting(CrawlRun::status)
+                .isEqualTo(CrawlRunStatus.REQUESTED);
+        assertThat(crawlRunRepository.tryStartCollection(
+                        run.id(), NOW.plusSeconds(2), NOW.minus(Duration.ofMinutes(10))))
+                .isTrue();
     }
 
     @Test

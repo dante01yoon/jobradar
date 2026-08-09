@@ -58,10 +58,14 @@ public class CollectorService {
             return finalizationService.complete(run.id(), sourceEventId, result, clock.instant());
         } catch (CollectionFailureException failure) {
             if (failure.retryable()) {
+                crawlRunRepository.releaseCollectionForRetry(run.id(), clock.instant());
                 throw failure;
             }
             return finalizationService.fail(
                     run.id(), sourceEventId, failure.code(), failure.getMessage(), clock.instant());
+        } catch (RuntimeException failure) {
+            crawlRunRepository.releaseCollectionForRetry(run.id(), clock.instant());
+            throw failure;
         }
     }
 }
