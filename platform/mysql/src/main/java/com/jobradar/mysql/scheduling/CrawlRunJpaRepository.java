@@ -11,6 +11,9 @@ interface CrawlRunJpaRepository extends JpaRepository<CrawlRunEntity, Long> {
 
     Optional<CrawlRunEntity> findByJobSourceIdAndGeneration(long jobSourceId, long generation);
 
+    @Query(value = "SELECT * FROM crawl_runs WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<CrawlRunEntity> lockById(@Param("id") long id);
+
     @Modifying
     @Query(
             value = """

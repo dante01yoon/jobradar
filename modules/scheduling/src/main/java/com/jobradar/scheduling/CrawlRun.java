@@ -189,6 +189,44 @@ public record CrawlRun(
                 version);
     }
 
+    public CrawlRun advanceProcessing(
+            String owner, long cursor, Instant now, Instant leaseUntil) {
+        requireStatus(CrawlRunStatus.PROCESSING);
+        requireText(owner, "owner");
+        if (!Objects.equals(processingOwner, owner)) {
+            throw new IllegalStateException("Processing run is owned by another worker");
+        }
+        if (cursor < processingCursor) {
+            throw new IllegalArgumentException("Processing cursor cannot move backwards");
+        }
+        if (leaseUntil == null || !leaseUntil.isAfter(now)) {
+            throw new IllegalArgumentException("Processing lease must expire after now");
+        }
+        return copy(
+                id,
+                status,
+                result,
+                itemCount,
+                adapterVersion,
+                cursor,
+                owner,
+                leaseUntil,
+                errorCode,
+                errorMessage,
+                collectionStartedAt,
+                collectedAt,
+                processedAt,
+                now,
+                version);
+    }
+
+    public boolean isProcessingOwner(String owner, Instant now) {
+        return status == CrawlRunStatus.PROCESSING
+                && Objects.equals(processingOwner, owner)
+                && processingLeaseUntil != null
+                && processingLeaseUntil.isAfter(now);
+    }
+
     public CrawlRun completeProcessing(Instant now) {
         requireStatus(CrawlRunStatus.PROCESSING);
         return copy(

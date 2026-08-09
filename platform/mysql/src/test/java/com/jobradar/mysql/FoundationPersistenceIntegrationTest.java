@@ -18,6 +18,14 @@ import com.jobradar.outbox.OutboxMessage;
 import com.jobradar.outbox.OutboxRepository;
 import com.jobradar.outbox.OutboxStatus;
 import com.jobradar.outbox.ProcessedEventRepository;
+import com.jobradar.posting.JobPosting;
+import com.jobradar.posting.JobPostingRepository;
+import com.jobradar.posting.JobPostingSource;
+import com.jobradar.posting.JobPostingSourceRepository;
+import com.jobradar.posting.JobPostingSourceStatus;
+import com.jobradar.posting.JobPostingStatus;
+import com.jobradar.posting.ProcessingIntakeOutcome;
+import com.jobradar.posting.ProcessingService;
 import com.jobradar.scheduling.CrawlRequestService;
 import com.jobradar.scheduling.CrawlResult;
 import com.jobradar.scheduling.CrawlRun;
@@ -95,6 +103,15 @@ class FoundationPersistenceIntegrationTest {
 
     @Autowired
     CollectedPostingStagingRepository stagingRepository;
+
+    @Autowired
+    ProcessingService processingService;
+
+    @Autowired
+    JobPostingRepository postingRepository;
+
+    @Autowired
+    JobPostingSourceRepository postingSourceRepository;
 
     @Autowired
     PlatformTransactionManager transactionManager;
@@ -331,6 +348,198 @@ class FoundationPersistenceIntegrationTest {
                             .isEqualTo(run.id());
                     assertThat(event.payload().toString()).hasSizeLessThan(512);
                 });
+    }
+
+    @Test
+    void processesStagingIntoCanonicalPostingsAndIgnoresDuplicateCompletedEvent() {
+        JobSource source = persistedSource("processor-create");
+        CrawlRun run = collectedRun(
+                source,
+                CrawlResult.FULL_SUCCESS,
+                java.util.List.of(posting("external:one", "one"), posting("external:two", "two")));
+        UUID completedEventId = UUID.randomUUID();
+
+        ProcessingIntakeOutcome first =
+                processingService.process(run.id(), completedEventId, "processor-1");
+        ProcessingIntakeOutcome duplicate =
+                processingService.process(run.id(), completedEventId, "processor-1");
+
+        assertThat(first).isEqualTo(ProcessingIntakeOutcome.READY);
+        assertThat(duplicate).isEqualTo(ProcessingIntakeOutcome.ALREADY_HANDLED);
+        assertThat(postingRepository.findAll())
+                .hasSize(2)
+                .allSatisfy(posting -> {
+                    assertThat(posting.status()).isEqualTo(JobPostingStatus.OPEN);
+                    assertThat(posting.postingVersion()).isEqualTo(1L);
+                });
+        assertThat(postingSourceRepository.findAll())
+                .hasSize(2)
+                .allSatisfy(postingSource -> assertThat(postingSource.status())
+                        .isEqualTo(JobPostingSourceStatus.ACTIVE));
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM crawl_observations WHERE crawl_run_id = ?",
+                        Long.class,
+                        run.id()))
+                .isEqualTo(2L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM job_posting_snapshots", Long.class))
+                .isEqualTo(2L);
+        assertThat(crawlRunRepository.findById(run.id()))
+                .get()
+                .extracting(CrawlRun::status)
+                .isEqualTo(CrawlRunStatus.PROCESSED);
+        assertThat(jobSourceRepository.findById(source.id()))
+                .get()
+                .extracting(JobSource::lastAppliedGeneration)
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void updatesPostingOnceWhenAnewGenerationChangesContent() {
+        JobSource source = persistedSource("processor-update");
+        CrawlRun first = collectedRun(
+                source,
+                CrawlResult.FULL_SUCCESS,
+                java.util.List.of(posting("external:one", "one")));
+        processingService.process(first.id(), UUID.randomUUID(), "processor-1");
+        JobSource afterFirst = jobSourceRepository.findById(source.id()).orElseThrow();
+
+        CollectedPosting changed = new CollectedPosting(
+                "external:one",
+                "one",
+                "https://example.com/jobs/one",
+                "https://example.com/apply/one",
+                "Backend Engineer one",
+                "Build substantially changed systems",
+                "Remote",
+                "5+ years",
+                "FULL_TIME",
+                NOW.minus(Duration.ofDays(1)),
+                NOW.plus(Duration.ofDays(60)),
+                Map.of("source", "integration-test"));
+        CrawlRun second = collectedRun(
+                afterFirst, CrawlResult.FULL_SUCCESS, java.util.List.of(changed));
+
+        processingService.process(second.id(), UUID.randomUUID(), "processor-1");
+
+        assertThat(postingRepository.findAll())
+                .singleElement()
+                .satisfies(posting -> {
+                    assertThat(posting.postingVersion()).isEqualTo(2L);
+                    assertThat(posting.description()).contains("substantially changed");
+                    assertThat(posting.careerMin()).isEqualTo(5);
+                });
+        assertThat(postingSourceRepository.findAll())
+                .singleElement()
+                .extracting(JobPostingSource::lastSeenGeneration)
+                .isEqualTo(2L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'posting.updated.v1'",
+                        Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void partialCollectionDoesNotAdvanceMissingAndFullCollectionsCloseThenReopen() {
+        JobSource source = persistedSource("processor-missing");
+        CrawlRun initial = collectedRun(
+                source,
+                CrawlResult.FULL_SUCCESS,
+                java.util.List.of(posting("external:one", "one")));
+        processingService.process(initial.id(), UUID.randomUUID(), "processor-1");
+
+        processEmptyGeneration(source.id(), CrawlResult.PARTIAL_SUCCESS);
+        assertPostingState(JobPostingSourceStatus.ACTIVE, JobPostingStatus.OPEN, 1L);
+
+        processEmptyGeneration(source.id(), CrawlResult.FULL_SUCCESS);
+        assertPostingState(JobPostingSourceStatus.MISSING_1, JobPostingStatus.OPEN, 1L);
+        processEmptyGeneration(source.id(), CrawlResult.FULL_SUCCESS);
+        assertPostingState(JobPostingSourceStatus.MISSING_2, JobPostingStatus.OPEN, 1L);
+        processEmptyGeneration(source.id(), CrawlResult.FULL_SUCCESS);
+        assertPostingState(JobPostingSourceStatus.CLOSED, JobPostingStatus.CLOSED, 2L);
+
+        JobSource beforeReopen = jobSourceRepository.findById(source.id()).orElseThrow();
+        CrawlRun reopened = collectedRun(
+                beforeReopen,
+                CrawlResult.FULL_SUCCESS,
+                java.util.List.of(posting("external:one", "one")));
+        processingService.process(reopened.id(), UUID.randomUUID(), "processor-1");
+
+        assertPostingState(JobPostingSourceStatus.ACTIVE, JobPostingStatus.OPEN, 3L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'posting.closed.v1'",
+                        Long.class))
+                .isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'posting.reopened.v1'",
+                        Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void marksLowerGenerationStaleAfterHigherGenerationWasApplied() {
+        JobSource source = persistedSource("processor-order");
+        CrawlRun lower = collectedRun(
+                source,
+                CrawlResult.FULL_SUCCESS,
+                java.util.List.of(posting("external:lower", "lower")));
+        JobSource afterLowerScheduled = jobSourceRepository.findById(source.id()).orElseThrow();
+        CrawlRun higher = collectedRun(
+                afterLowerScheduled,
+                CrawlResult.FULL_SUCCESS,
+                java.util.List.of(posting("external:higher", "higher")));
+
+        processingService.process(higher.id(), UUID.randomUUID(), "processor-1");
+        ProcessingIntakeOutcome stale =
+                processingService.process(lower.id(), UUID.randomUUID(), "processor-1");
+
+        assertThat(stale).isEqualTo(ProcessingIntakeOutcome.STALE);
+        assertThat(crawlRunRepository.findById(lower.id()))
+                .get()
+                .extracting(CrawlRun::status)
+                .isEqualTo(CrawlRunStatus.STALE);
+        assertThat(postingRepository.findAll())
+                .singleElement()
+                .extracting(JobPosting::title)
+                .asString()
+                .contains("higher");
+    }
+
+    private void processEmptyGeneration(long sourceId, CrawlResult result) {
+        JobSource source = jobSourceRepository.findById(sourceId).orElseThrow();
+        CrawlRun run = collectedRun(source, result, java.util.List.of());
+        processingService.process(run.id(), UUID.randomUUID(), "processor-1");
+    }
+
+    private void assertPostingState(
+            JobPostingSourceStatus sourceStatus,
+            JobPostingStatus postingStatus,
+            long postingVersion) {
+        assertThat(postingSourceRepository.findAll())
+                .singleElement()
+                .extracting(JobPostingSource::status)
+                .isEqualTo(sourceStatus);
+        assertThat(postingRepository.findAll())
+                .singleElement()
+                .satisfies(posting -> {
+                    assertThat(posting.status()).isEqualTo(postingStatus);
+                    assertThat(posting.postingVersion()).isEqualTo(postingVersion);
+                });
+    }
+
+    private CrawlRun collectedRun(
+            JobSource source, CrawlResult result, java.util.List<CollectedPosting> postings) {
+        CrawlRun run = crawlRequestService.requestNow(source.id(), "admin", UUID.randomUUID());
+        assertThat(crawlRunRepository.tryStartCollection(
+                        run.id(), NOW, NOW.minus(Duration.ofMinutes(10))))
+                .isTrue();
+        assertThat(collectionFinalizationService.complete(
+                        run.id(),
+                        UUID.randomUUID(),
+                        new CollectionResult(result, postings, "fixture:test"),
+                        NOW))
+                .isEqualTo(CollectorOutcome.COMPLETED);
+        return crawlRunRepository.findById(run.id()).orElseThrow();
     }
 
     private static CollectedPosting posting(String sourceItemKey, String slug) {

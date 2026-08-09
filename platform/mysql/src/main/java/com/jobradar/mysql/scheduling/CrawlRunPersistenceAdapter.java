@@ -27,6 +27,11 @@ public class CrawlRunPersistenceAdapter implements CrawlRunRepository {
     }
 
     @Override
+    public Optional<CrawlRun> lockById(long id) {
+        return repository.lockById(id).map(CrawlRunEntity::toDomain);
+    }
+
+    @Override
     public Optional<CrawlRun> findByJobSourceIdAndGeneration(long jobSourceId, long generation) {
         return repository
                 .findByJobSourceIdAndGeneration(jobSourceId, generation)

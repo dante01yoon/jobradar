@@ -119,4 +119,30 @@ public record JobSource(
                 now,
                 version);
     }
+
+    public JobSource applyGeneration(long generation, Instant now) {
+        if (generation <= lastAppliedGeneration) {
+            return this;
+        }
+        if (generation > lastScheduledGeneration) {
+            throw new IllegalArgumentException("Cannot apply an unscheduled generation");
+        }
+        return new JobSource(
+                id,
+                companyId,
+                sourceType,
+                externalCompanyKey,
+                configuration,
+                enabled,
+                crawlInterval,
+                nextCrawlAt,
+                leaseOwner,
+                leaseUntil,
+                lastScheduledGeneration,
+                generation,
+                0,
+                createdAt,
+                Objects.requireNonNull(now, "now"),
+                version);
+    }
 }

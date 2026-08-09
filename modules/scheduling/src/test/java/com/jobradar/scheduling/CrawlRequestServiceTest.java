@@ -130,6 +130,11 @@ class CrawlRequestServiceTest {
         }
 
         @Override
+        public Optional<CrawlRun> lockById(long id) {
+            return findById(id);
+        }
+
+        @Override
         public Optional<CrawlRun> findByJobSourceIdAndGeneration(long jobSourceId, long generation) {
             return saved.stream()
                     .filter(run -> run.jobSourceId() == jobSourceId && run.generation() == generation)

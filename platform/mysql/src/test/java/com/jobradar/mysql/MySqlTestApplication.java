@@ -18,7 +18,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
         basePackages = {
             "com.jobradar.mysql",
             "com.jobradar.scheduling",
-            "com.jobradar.collection"
+            "com.jobradar.collection",
+            "com.jobradar.posting"
         })
 class MySqlTestApplication {
 
