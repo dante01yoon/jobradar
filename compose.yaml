@@ -44,6 +44,19 @@ services:
       retries: 30
       start_period: 20s
 
+  redis:
+    image: redis:8.8.1
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   elasticsearch:
     profiles: ["search"]
     build:
@@ -88,6 +101,8 @@ services:
       IDENTITY_ENCRYPTION_KEY: ${IDENTITY_ENCRYPTION_KEY:?Set IDENTITY_ENCRYPTION_KEY to a Base64 32-byte value}
       IDENTITY_ALLOWED_ORIGINS: ${IDENTITY_ALLOWED_ORIGINS:-http://localhost:3000}
       ELASTICSEARCH_URL: http://elasticsearch:9200
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
       SERVER_PORT: 8080
     ports:
       - "8080:8080"
@@ -279,3 +294,4 @@ services:
 volumes:
   mysql-data:
   elasticsearch-data:
+  redis-data:
