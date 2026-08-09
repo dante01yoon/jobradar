@@ -2,5 +2,12 @@
 .gradle
 .idea
 **/build
+**/src/test
 **/.DS_Store
 *.iml
+.env*
+README.md
+2026-*.md
+compose.yaml
+docs
+ops

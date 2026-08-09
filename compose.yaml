@@ -21,7 +21,9 @@ services:
 
   kafka:
     image: apache/kafka:4.3.1
+    mem_limit: 1g
     environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: CONTROLLER://:9093,PLAINTEXT://:9092,HOST://:29092
@@ -61,6 +63,7 @@ services:
     profiles: ["search"]
     build:
       context: docker/elasticsearch
+    mem_limit: 1536m
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
@@ -79,16 +82,25 @@ services:
   kibana:
     profiles: ["search"]
     image: docker.elastic.co/kibana/kibana:9.4.2
+    mem_limit: 1152m
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      NODE_OPTIONS: --max-old-space-size=768
     ports:
       - "5601:5601"
     depends_on:
       elasticsearch:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://localhost:5601/api/status >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
 
   api-server:
     profiles: ["apps"]
+    mem_limit: 640m
     build:
       context: .
       args:
@@ -121,6 +133,7 @@ services:
 
   scheduler-worker:
     profiles: ["apps"]
+    mem_limit: 640m
     build:
       context: .
       args:
@@ -142,6 +155,7 @@ services:
 
   collector-worker:
     profiles: ["apps"]
+    mem_limit: 640m
     build:
       context: .
       args:
@@ -170,6 +184,7 @@ services:
 
   processing-worker:
     profiles: ["apps"]
+    mem_limit: 640m
     build:
       context: .
       args:
@@ -194,6 +209,7 @@ services:
 
   outbox-relay:
     profiles: ["apps"]
+    mem_limit: 640m
     build:
       context: .
       args:
@@ -218,6 +234,7 @@ services:
 
   notification-worker:
     profiles: ["apps"]
+    mem_limit: 640m
     build:
       context: .
       args:
@@ -249,6 +266,7 @@ services:
 
   search-worker:
     profiles: ["search"]
+    mem_limit: 640m
     build:
       context: .
       args:
@@ -276,6 +294,7 @@ services:
 
   analytics-worker:
     profiles: ["apps"]
+    mem_limit: 640m
     build:
       context: .
       args:

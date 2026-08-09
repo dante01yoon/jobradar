@@ -13,4 +13,8 @@ dependencies {
     implementation(project(":platform:kafka"))
     implementation(project(":platform:redis"))
     implementation(project(":platform:observability"))
+
+    testImplementation("org.springframework.boot:spring-boot-testcontainers")
+    testImplementation("org.testcontainers:testcontainers-mysql")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 }

@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -43,6 +44,7 @@ public class OfficialApiJobSourceAdapter implements JobSourceAdapter {
     private final HttpClient httpClient;
     private final ExternalSourceRateLimiter rateLimiter;
 
+    @Autowired
     public OfficialApiJobSourceAdapter(
             ObjectMapper objectMapper, ExternalSourceRateLimiter rateLimiter) {
         this(

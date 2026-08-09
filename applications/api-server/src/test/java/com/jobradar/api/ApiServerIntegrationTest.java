@@ -295,6 +295,26 @@ class ApiServerIntegrationTest {
     }
 
     @Test
+    void corsPreflightAllowsAuthenticatedMutationMethods() throws Exception {
+        for (String method : new String[] {"PUT", "PATCH", "DELETE"}) {
+            HttpResponse<String> response = httpClient.send(
+                    HttpRequest.newBuilder(uri("/api/v1/watch-subscriptions/1"))
+                            .header("Origin", "http://localhost:3000")
+                            .header("Access-Control-Request-Method", method)
+                            .header("Access-Control-Request-Headers", "authorization,content-type")
+                            .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.headers().firstValue("access-control-allow-origin"))
+                    .contains("http://localhost:3000");
+            assertThat(response.headers().firstValue("access-control-allow-methods"))
+                    .hasValueSatisfying(value -> assertThat(value).contains(method));
+        }
+    }
+
+    @Test
     void searchOutageReturnsStructuredServiceUnavailableInsteadOfBreakingOtherApis()
             throws Exception {
         HttpResponse<String> response = httpClient.send(

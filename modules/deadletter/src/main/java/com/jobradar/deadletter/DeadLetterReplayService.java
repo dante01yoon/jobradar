@@ -4,9 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.NoSuchElementException;
-import org.springframework.stereotype.Service;
 
-@Service
 public class DeadLetterReplayService {
 
     private final DeadLetterRepository deadLetters;
