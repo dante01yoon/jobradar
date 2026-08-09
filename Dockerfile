@@ -9,6 +9,7 @@ RUN ./gradlew \
     :applications:processing-worker:bootJar \
     :applications:outbox-relay:bootJar \
     :applications:notification-worker:bootJar \
+    :applications:search-worker:bootJar \
     --no-daemon
 
 FROM eclipse-temurin:21-jre-jammy

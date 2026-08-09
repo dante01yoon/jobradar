@@ -41,7 +41,8 @@ import tools.jackson.databind.ObjectMapper;
             "spring.flyway.enabled=true",
             "jobradar.identity.jwt-secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             "jobradar.identity.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-            "jobradar.identity.allowed-origins=http://localhost:3000"
+            "jobradar.identity.allowed-origins=http://localhost:3000",
+            "jobradar.search.elasticsearch-url=http://127.0.0.1:1"
         })
 class ApiServerIntegrationTest {
 
@@ -240,6 +241,18 @@ class ApiServerIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(objectMapper.readTree(response.body()).isArray()).isTrue();
+    }
+
+    @Test
+    void searchOutageReturnsStructuredServiceUnavailableInsteadOfBreakingOtherApis()
+            throws Exception {
+        HttpResponse<String> response = httpClient.send(
+                HttpRequest.newBuilder(uri("/api/v1/job-postings?query=backend")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        JsonNode error = objectMapper.readTree(response.body());
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(error.get("code").textValue()).isEqualTo("SEARCH_UNAVAILABLE");
     }
 
     @Test

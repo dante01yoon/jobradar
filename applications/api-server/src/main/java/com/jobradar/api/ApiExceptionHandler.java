@@ -6,6 +6,7 @@ import com.jobradar.identity.InvalidRefreshTokenException;
 import com.jobradar.identity.InvalidVerificationTokenException;
 import com.jobradar.identity.RefreshTokenReuseDetectedException;
 import com.jobradar.identity.VerificationRateLimitedException;
+import com.jobradar.search.ElasticsearchPostingService.SearchUnavailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.util.NoSuchElementException;
@@ -85,6 +86,16 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiError> verificationRateLimited(
             VerificationRateLimitedException exception, HttpServletRequest request) {
         return error(HttpStatus.TOO_MANY_REQUESTS, "VERIFICATION_RATE_LIMITED", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(SearchUnavailableException.class)
+    ResponseEntity<ApiError> searchUnavailable(
+            SearchUnavailableException exception, HttpServletRequest request) {
+        return error(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "SEARCH_UNAVAILABLE",
+                "Search is temporarily unavailable",
+                request);
     }
 
     private ResponseEntity<ApiError> error(

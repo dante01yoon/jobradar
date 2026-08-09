@@ -46,6 +46,7 @@ public class SecurityConfiguration {
                         .requestMatchers(
                                 "/api/v1/auth/**",
                                 "/api/postings/**",
+                                "/api/v1/job-postings/**",
                                 "/actuator/health/**",
                                 "/actuator/info",
                                 "/actuator/prometheus")
