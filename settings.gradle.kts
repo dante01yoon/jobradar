@@ -38,6 +38,7 @@ include(
     ":modules:deadletter",
     ":adapters:source-fixture",
     ":adapters:source-api",
+    ":adapters:source-document",
     ":platform:mysql",
     ":platform:kafka",
     ":platform:redis",

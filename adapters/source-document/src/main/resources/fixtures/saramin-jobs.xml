@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>사람인 채용 Fixture</title>
+    <item>
+      <guid>saramin-1001</guid>
+      <link>https://example.com/saramin/jobs/1001?utm_source=rss</link>
+      <title>백엔드 개발자</title>
+      <description><![CDATA[<p>Java와 Spring 기반 서비스를 개발합니다.</p>]]></description>
+      <location>서울</location>
+      <career>3년 이상</career>
+      <employmentType>FULL_TIME</employmentType>
+      <pubDate>Sun, 09 Aug 2026 12:00:00 GMT</pubDate>
+      <expires>2026-09-09T12:00:00Z</expires>
+    </item>
+    <item>
+      <guid>saramin-1002</guid>
+      <link>https://example.com/saramin/jobs/1002</link>
+      <title>플랫폼 엔지니어</title>
+      <description>Kafka와 MySQL 플랫폼을 운영합니다.</description>
+      <location>경기</location>
+      <career>5년 이상</career>
+      <employmentType>FULL_TIME</employmentType>
+      <pubDate>2026-08-09T13:00:00Z</pubDate>
+    </item>
+  </channel>
+</rss>

@@ -8,6 +8,7 @@ dependencies {
     implementation(project(":modules:outbox"))
     implementation(project(":adapters:source-fixture"))
     implementation(project(":adapters:source-api"))
+    implementation(project(":adapters:source-document"))
     implementation(project(":platform:mysql"))
     implementation(project(":platform:kafka"))
     implementation(project(":platform:redis"))

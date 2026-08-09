@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+<rss version="2.0">
+  <channel>
+    <item>
+      <guid>unsafe-1</guid>
+      <link>https://example.com/unsafe/1</link>
+      <title>Unsafe</title>
+      <description>&xxe;</description>
+    </item>
+  </channel>
+</rss>
