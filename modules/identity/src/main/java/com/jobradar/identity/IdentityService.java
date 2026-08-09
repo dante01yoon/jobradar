@@ -84,6 +84,30 @@ public class IdentityService {
         return new SignupResult(user.id(), user.status());
     }
 
+    @Transactional
+    public boolean bootstrapAdmin(String email, String rawPassword) {
+        Instant now = clock.instant();
+        String normalizedEmail = UserAccount.normalizeEmail(email);
+        validatePassword(rawPassword);
+        var existing = users.findByNormalizedEmail(normalizedEmail);
+        if (existing.isPresent()) {
+            UserAccount user = existing.orElseThrow();
+            if (user.role() == UserRole.ADMIN && user.canLogin()) {
+                return false;
+            }
+            throw new IllegalStateException(
+                    "Bootstrap admin email already belongs to a non-active-admin account");
+        }
+        UserAccount admin = UserAccount.signup(
+                        normalizedEmail,
+                        passwordEncoder.encode(rawPassword),
+                        UserRole.ADMIN,
+                        now)
+                .verifyEmail(now);
+        users.save(admin);
+        return true;
+    }
+
     @Transactional(noRollbackFor = InvalidVerificationTokenException.class)
     public VerificationResult verifyEmail(String rawToken) {
         Instant now = clock.instant();

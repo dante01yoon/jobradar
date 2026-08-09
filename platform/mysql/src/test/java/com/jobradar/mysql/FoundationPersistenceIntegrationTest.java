@@ -405,6 +405,22 @@ class FoundationPersistenceIntegrationTest {
     }
 
     @Test
+    void bootstrapAdminIsActiveIdempotentAndCanLogin() {
+        String email = "bootstrap-" + UUID.randomUUID() + "@example.com";
+        String password = "bootstrap password value";
+
+        assertThat(identityService.bootstrapAdmin(email, password)).isTrue();
+        assertThat(identityService.bootstrapAdmin(email, password)).isFalse();
+
+        UserAccount admin = userAccountRepository
+                .findByNormalizedEmail(email)
+                .orElseThrow();
+        assertThat(admin.role()).isEqualTo(UserRole.ADMIN);
+        assertThat(admin.status()).isEqualTo(UserStatus.ACTIVE);
+        assertThat(identityService.login(email, password).accessToken().value()).isNotBlank();
+    }
+
+    @Test
     void analyticsProjectionIsIdempotentVersionOrderedAndQueryable() {
         Company company = companyRepository.save(
                 Company.create("Analytics " + UUID.randomUUID(), NOW));
