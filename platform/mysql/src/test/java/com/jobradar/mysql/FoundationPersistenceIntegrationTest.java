@@ -13,15 +13,26 @@ import com.jobradar.outbox.OutboxMessage;
 import com.jobradar.outbox.OutboxRepository;
 import com.jobradar.outbox.OutboxStatus;
 import com.jobradar.outbox.ProcessedEventRepository;
+import com.jobradar.scheduling.CrawlRequestService;
+import com.jobradar.scheduling.CrawlRun;
+import com.jobradar.scheduling.CrawlRunRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -67,7 +78,30 @@ class FoundationPersistenceIntegrationTest {
     ProcessedEventRepository processedEventRepository;
 
     @Autowired
+    CrawlRunRepository crawlRunRepository;
+
+    @Autowired
+    CrawlRequestService crawlRequestService;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @BeforeEach
+    void cleanDatabase() {
+        jdbcTemplate.update("DELETE FROM crawl_observations");
+        jdbcTemplate.update("DELETE FROM job_posting_snapshots");
+        jdbcTemplate.update("DELETE FROM job_posting_sources");
+        jdbcTemplate.update("DELETE FROM job_postings");
+        jdbcTemplate.update("DELETE FROM collected_posting_staging");
+        jdbcTemplate.update("DELETE FROM processed_events");
+        jdbcTemplate.update("DELETE FROM outbox_events");
+        jdbcTemplate.update("DELETE FROM crawl_runs");
+        jdbcTemplate.update("DELETE FROM job_sources");
+        jdbcTemplate.update("DELETE FROM companies");
+    }
 
     @Test
     void flywayCreatesFoundationTables() {
@@ -151,6 +185,101 @@ class FoundationPersistenceIntegrationTest {
                 .isTrue();
     }
 
+    @Test
+    void schedulesSourceRunAndOutboxAtomically() {
+        JobSource source = persistedSource("atomic");
+        UUID correlationId = UUID.randomUUID();
+
+        CrawlRun run = crawlRequestService.requestNow(source.id(), "admin", correlationId);
+
+        assertThat(jobSourceRepository.findById(source.id()))
+                .get()
+                .extracting(JobSource::lastScheduledGeneration)
+                .isEqualTo(1L);
+        assertThat(crawlRunRepository.findByJobSourceIdAndGeneration(source.id(), 1L)).contains(run);
+        assertThat(outboxRepository.findByEventId(jdbcTemplate.queryForObject(
+                        "SELECT event_id FROM outbox_events WHERE aggregate_id = ? AND event_type = 'crawl.requested.v1'",
+                        (resultSet, rowNumber) -> UUID.fromString(resultSet.getString(1)),
+                        run.id())))
+                .isPresent()
+                .get()
+                .extracting(message -> message.event().correlationId())
+                .isEqualTo(correlationId);
+    }
+
+    @Test
+    void concurrentSchedulersCreateOneRunForOneDueSource() throws Exception {
+        JobSource source = persistedSource("concurrent");
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Optional<CrawlRun>> first = executor.submit(() -> {
+                start.await();
+                return crawlRequestService.requestNextDue("scheduler-1");
+            });
+            Future<Optional<CrawlRun>> second = executor.submit(() -> {
+                start.await();
+                return crawlRequestService.requestNextDue("scheduler-2");
+            });
+            start.countDown();
+
+            assertThat(java.util.stream.Stream.of(first.get(), second.get()).filter(Optional::isPresent))
+                    .hasSize(1);
+            assertThat(jdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM crawl_runs WHERE job_source_id = ?",
+                            Long.class,
+                            source.id()))
+                    .isEqualTo(1L);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void outboxFailureRollsBackSourceAndRun() {
+        JobSource source = persistedSource("rollback");
+        OutboxRepository failingOutbox = new DelegatingOutboxRepository(outboxRepository) {
+            @Override
+            public OutboxMessage append(EventEnvelope event, Instant availableAt) {
+                throw new IllegalStateException("injected outbox failure");
+            }
+        };
+        CrawlRequestService directService = new CrawlRequestService(
+                jobSourceRepository,
+                crawlRunRepository,
+                failingOutbox,
+                java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC),
+                Duration.ofSeconds(30));
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        assertThatThrownBy(() -> transaction.executeWithoutResult(
+                        ignored -> directService.requestNow(source.id(), "admin", UUID.randomUUID())))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("injected outbox failure");
+
+        assertThat(jobSourceRepository.findById(source.id()))
+                .get()
+                .extracting(JobSource::lastScheduledGeneration)
+                .isEqualTo(0L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM crawl_runs WHERE job_source_id = ?",
+                        Long.class,
+                        source.id()))
+                .isZero();
+    }
+
+    private JobSource persistedSource(String prefix) {
+        Company company = companyRepository.save(Company.create(
+                prefix + "-company-" + UUID.randomUUID(), NOW));
+        return jobSourceRepository.save(JobSource.create(
+                company.id(),
+                SourceType.FIXTURE,
+                prefix + "-source-" + UUID.randomUUID(),
+                Map.of("fixture", "openai.json"),
+                Duration.ofHours(1),
+                NOW));
+    }
+
     private static EventEnvelope event(long aggregateId, long aggregateVersion) {
         return new EventEnvelope(
                 UUID.randomUUID(),
@@ -162,5 +291,45 @@ class FoundationPersistenceIntegrationTest {
                 aggregateId,
                 aggregateVersion,
                 Map.of("crawlRunId", aggregateId));
+    }
+
+    private static class DelegatingOutboxRepository implements OutboxRepository {
+        private final OutboxRepository delegate;
+
+        private DelegatingOutboxRepository(OutboxRepository delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public OutboxMessage append(EventEnvelope event, Instant availableAt) {
+            return delegate.append(event, availableAt);
+        }
+
+        @Override
+        public Optional<OutboxMessage> findByEventId(UUID eventId) {
+            return delegate.findByEventId(eventId);
+        }
+
+        @Override
+        public java.util.List<OutboxMessage> claimAvailable(
+                Instant now, int limit, String claimant, Duration leaseDuration) {
+            return delegate.claimAvailable(now, limit, claimant, leaseDuration);
+        }
+
+        @Override
+        public void markPublished(long outboxId, String claimant, Instant publishedAt) {
+            delegate.markPublished(outboxId, claimant, publishedAt);
+        }
+
+        @Override
+        public void scheduleRetry(
+                long outboxId, String claimant, Instant now, Duration backoff, String error) {
+            delegate.scheduleRetry(outboxId, claimant, now, backoff, error);
+        }
+
+        @Override
+        public long countPending() {
+            return delegate.countPending();
+        }
     }
 }

@@ -1,8 +1,12 @@
 package com.jobradar.mysql;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
@@ -10,5 +14,11 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 @EnableAutoConfiguration
 @EntityScan(basePackages = "com.jobradar.mysql")
 @EnableJpaRepositories(basePackages = "com.jobradar.mysql")
-@ComponentScan(basePackages = "com.jobradar.mysql")
-class MySqlTestApplication {}
+@ComponentScan(basePackages = {"com.jobradar.mysql", "com.jobradar.scheduling"})
+class MySqlTestApplication {
+
+    @Bean
+    Clock testClock() {
+        return Clock.fixed(Instant.parse("2026-08-09T12:00:00Z"), ZoneOffset.UTC);
+    }
+}

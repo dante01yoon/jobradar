@@ -10,6 +10,10 @@ public interface JobSourceRepository {
 
     Optional<JobSource> findById(long id);
 
+    Optional<JobSource> lockById(long id);
+
+    Optional<JobSource> lockNextDue(Instant now);
+
     List<JobSource> findAll();
 
     List<JobSource> findDueSources(Instant now, int limit);

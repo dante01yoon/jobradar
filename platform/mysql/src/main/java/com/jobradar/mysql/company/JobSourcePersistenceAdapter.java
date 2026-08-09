@@ -32,6 +32,16 @@ public class JobSourcePersistenceAdapter implements JobSourceRepository {
     }
 
     @Override
+    public Optional<JobSource> lockById(long id) {
+        return repository.lockById(id).map(entity -> entity.toDomain(objectMapper));
+    }
+
+    @Override
+    public Optional<JobSource> lockNextDue(Instant now) {
+        return repository.lockNextDue(now).map(entity -> entity.toDomain(objectMapper));
+    }
+
+    @Override
     public List<JobSource> findAll() {
         return repository.findAll(Sort.by("id")).stream()
                 .map(entity -> entity.toDomain(objectMapper))

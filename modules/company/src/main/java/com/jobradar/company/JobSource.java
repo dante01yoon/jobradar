@@ -89,4 +89,34 @@ public record JobSource(
         Objects.requireNonNull(now, "now");
         return enabled && !nextCrawlAt.isAfter(now) && (leaseUntil == null || leaseUntil.isBefore(now));
     }
+
+    public JobSource schedule(String owner, Instant now, Duration leaseDuration) {
+        if (!enabled) {
+            throw new IllegalStateException("Disabled job source cannot be scheduled");
+        }
+        if (owner == null || owner.isBlank()) {
+            throw new IllegalArgumentException("Lease owner must not be blank");
+        }
+        Objects.requireNonNull(now, "now");
+        if (leaseDuration == null || leaseDuration.isZero() || leaseDuration.isNegative()) {
+            throw new IllegalArgumentException("Lease duration must be positive");
+        }
+        return new JobSource(
+                id,
+                companyId,
+                sourceType,
+                externalCompanyKey,
+                configuration,
+                true,
+                crawlInterval,
+                now.plus(crawlInterval),
+                owner,
+                now.plus(leaseDuration),
+                lastScheduledGeneration + 1,
+                lastAppliedGeneration,
+                consecutiveFailures,
+                createdAt,
+                now,
+                version);
+    }
 }
