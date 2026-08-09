@@ -1,9 +1,14 @@
 package com.jobradar.sourceapi;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.jobradar.collection.CollectionFailureException;
 import com.jobradar.collection.CollectionRequest;
 import com.jobradar.scheduling.CrawlResult;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
@@ -90,6 +95,44 @@ class OfficialApiJobSourceAdapterTest {
                     assertThat(posting.description()).isEqualTo("Build & operate cloud systems");
                     assertThat(posting.rawPayload())
                             .containsEntry("departments", java.util.List.of("Engineering"));
+                });
+    }
+
+    @Test
+    void deniesExternalCallWhenRateLimiterCannotGrantPermit() {
+        HttpClient httpClient = mock(HttpClient.class);
+        OfficialApiJobSourceAdapter denied = new OfficialApiJobSourceAdapter(
+                JsonMapper.builder().build(),
+                httpClient,
+                (sourceKey, capacity, refillPeriod) -> false);
+
+        assertThatThrownBy(() -> denied.collect(new CollectionRequest(
+                        1L,
+                        1L,
+                        1L,
+                        UUID.randomUUID(),
+                        Map.of("provider", "ASHBY", "board", "openai"))))
+                .isInstanceOfSatisfying(CollectionFailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo("SOURCE_RATE_LIMITED");
+                    assertThat(failure.retryable()).isTrue();
+                });
+        verifyNoInteractions(httpClient);
+    }
+
+    @Test
+    void rejectsUnsafeRateLimitConfiguration() {
+        assertThatThrownBy(() -> adapter.collect(new CollectionRequest(
+                        1L,
+                        1L,
+                        1L,
+                        UUID.randomUUID(),
+                        Map.of(
+                                "provider", "ASHBY",
+                                "board", "openai",
+                                "rateLimitCapacity", 0))))
+                .isInstanceOfSatisfying(CollectionFailureException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo("API_RATE_LIMIT_INVALID");
+                    assertThat(failure.retryable()).isFalse();
                 });
     }
 

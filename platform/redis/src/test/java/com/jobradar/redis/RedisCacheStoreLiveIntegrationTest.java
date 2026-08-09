@@ -3,6 +3,7 @@ package com.jobradar.redis;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -50,5 +51,17 @@ class RedisCacheStoreLiveIntegrationTest {
 
         Thread.sleep(250);
         assertThat(cache.get("jobradar:v1:test")).isEmpty();
+    }
+
+    @Test
+    void tokenBucketAtomicallyRejectsCallsBeyondCapacity() {
+        StringRedisTemplate template = new StringRedisTemplate(connectionFactory);
+        template.afterPropertiesSet();
+        RedisExternalSourceRateLimiter limiter = new RedisExternalSourceRateLimiter(template);
+        String sourceKey = "api:ashby:" + UUID.randomUUID().toString().replace("-", "");
+
+        assertThat(limiter.tryAcquire(sourceKey, 2, Duration.ofHours(1))).isTrue();
+        assertThat(limiter.tryAcquire(sourceKey, 2, Duration.ofHours(1))).isTrue();
+        assertThat(limiter.tryAcquire(sourceKey, 2, Duration.ofHours(1))).isFalse();
     }
 }

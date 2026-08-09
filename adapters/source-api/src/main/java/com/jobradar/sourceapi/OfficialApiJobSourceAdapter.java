@@ -4,6 +4,7 @@ import com.jobradar.collection.CollectedPosting;
 import com.jobradar.collection.CollectionFailureException;
 import com.jobradar.collection.CollectionRequest;
 import com.jobradar.collection.CollectionResult;
+import com.jobradar.collection.ExternalSourceRateLimiter;
 import com.jobradar.collection.JobSourceAdapter;
 import com.jobradar.collection.SourceItemKeyFactory;
 import com.jobradar.company.SourceType;
@@ -35,22 +36,35 @@ public class OfficialApiJobSourceAdapter implements JobSourceAdapter {
     private static final Pattern BOARD_NAME = Pattern.compile("[A-Za-z0-9_-]{1,100}");
     private static final int MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+    private static final int DEFAULT_RATE_LIMIT_CAPACITY = 5;
+    private static final Duration DEFAULT_RATE_LIMIT_REFILL_PERIOD = Duration.ofMinutes(1);
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private final ExternalSourceRateLimiter rateLimiter;
 
-    public OfficialApiJobSourceAdapter(ObjectMapper objectMapper) {
+    public OfficialApiJobSourceAdapter(
+            ObjectMapper objectMapper, ExternalSourceRateLimiter rateLimiter) {
         this(
                 objectMapper,
                 HttpClient.newBuilder()
                         .connectTimeout(Duration.ofSeconds(5))
                         .followRedirects(HttpClient.Redirect.NEVER)
-                        .build());
+                        .build(),
+                rateLimiter);
     }
 
-    OfficialApiJobSourceAdapter(ObjectMapper objectMapper, HttpClient httpClient) {
+    OfficialApiJobSourceAdapter(ObjectMapper objectMapper) {
+        this(objectMapper, (sourceKey, capacity, refillPeriod) -> true);
+    }
+
+    OfficialApiJobSourceAdapter(
+            ObjectMapper objectMapper,
+            HttpClient httpClient,
+            ExternalSourceRateLimiter rateLimiter) {
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
+        this.rateLimiter = rateLimiter;
     }
 
     @Override
@@ -62,6 +76,17 @@ public class OfficialApiJobSourceAdapter implements JobSourceAdapter {
     public CollectionResult collect(CollectionRequest request) {
         Provider provider = provider(request.sourceConfiguration().get("provider"));
         String board = board(request.sourceConfiguration().get("board"));
+        RateLimitPolicy policy = rateLimitPolicy(request.sourceConfiguration());
+        boolean permitted = rateLimiter.tryAcquire(
+                "api:" + provider.name().toLowerCase(Locale.ROOT) + ":" + board,
+                policy.capacity(),
+                policy.refillPeriod());
+        if (!permitted) {
+            throw new CollectionFailureException(
+                    "SOURCE_RATE_LIMITED",
+                    "Official job API request was held by the source rate limiter",
+                    true);
+        }
         URI endpoint = provider.endpoint(board);
         HttpRequest httpRequest = HttpRequest.newBuilder(endpoint)
                 .timeout(REQUEST_TIMEOUT)
@@ -230,6 +255,36 @@ public class OfficialApiJobSourceAdapter implements JobSourceAdapter {
         return value;
     }
 
+    private static RateLimitPolicy rateLimitPolicy(Map<String, Object> configuration) {
+        int capacity = positiveInt(
+                configuration.get("rateLimitCapacity"),
+                DEFAULT_RATE_LIMIT_CAPACITY,
+                1_000,
+                "rateLimitCapacity");
+        int refillSeconds = positiveInt(
+                configuration.get("rateLimitRefillSeconds"),
+                Math.toIntExact(DEFAULT_RATE_LIMIT_REFILL_PERIOD.toSeconds()),
+                86_400,
+                "rateLimitRefillSeconds");
+        return new RateLimitPolicy(capacity, Duration.ofSeconds(refillSeconds));
+    }
+
+    private static int positiveInt(Object configured, int defaultValue, int maximum, String name) {
+        if (configured == null) {
+            return defaultValue;
+        }
+        if (!(configured instanceof Number number)) {
+            throw new CollectionFailureException(
+                    "API_RATE_LIMIT_INVALID", name + " must be a number", false);
+        }
+        long value = number.longValue();
+        if (value <= 0 || value > maximum || number.doubleValue() != value) {
+            throw new CollectionFailureException(
+                    "API_RATE_LIMIT_INVALID", name + " is outside its safe range", false);
+        }
+        return Math.toIntExact(value);
+    }
+
     private static String description(String plain, String html, String fallback) {
         if (plain != null && !plain.isBlank()) {
             return plain;
@@ -305,6 +360,8 @@ public class OfficialApiJobSourceAdapter implements JobSourceAdapter {
 
         abstract URI endpoint(String board);
     }
+
+    private record RateLimitPolicy(int capacity, Duration refillPeriod) {}
 
     @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     private record AshbyDocument(String apiVersion, List<AshbyJob> jobs) {}
