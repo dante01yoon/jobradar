@@ -8,6 +8,7 @@ dependencies {
     api(project(":modules:collection"))
     api(project(":modules:posting"))
     api(project(":modules:outbox"))
+    api(project(":modules:identity"))
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-jackson")

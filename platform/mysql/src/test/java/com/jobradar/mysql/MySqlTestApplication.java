@@ -17,6 +17,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 @ComponentScan(
         basePackages = {
             "com.jobradar.mysql",
+            "com.jobradar.identity",
             "com.jobradar.scheduling",
             "com.jobradar.collection",
             "com.jobradar.posting"

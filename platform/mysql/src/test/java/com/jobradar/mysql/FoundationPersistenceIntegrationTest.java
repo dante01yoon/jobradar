@@ -13,6 +13,14 @@ import com.jobradar.company.CompanyRepository;
 import com.jobradar.company.JobSource;
 import com.jobradar.company.JobSourceRepository;
 import com.jobradar.company.SourceType;
+import com.jobradar.identity.AuthenticationTokens;
+import com.jobradar.identity.IdentityService;
+import com.jobradar.identity.InvalidVerificationTokenException;
+import com.jobradar.identity.RefreshTokenReuseDetectedException;
+import com.jobradar.identity.SecretCipher;
+import com.jobradar.identity.SecretValue;
+import com.jobradar.identity.UserStatus;
+import com.jobradar.identity.VerificationRateLimitedException;
 import com.jobradar.outbox.EventEnvelope;
 import com.jobradar.outbox.OutboxMessage;
 import com.jobradar.outbox.OutboxRepository;
@@ -60,7 +68,10 @@ import org.testcontainers.mysql.MySQLContainer;
         properties = {
             "spring.jpa.hibernate.ddl-auto=validate",
             "spring.jpa.open-in-view=false",
-            "spring.flyway.enabled=true"
+            "spring.flyway.enabled=true",
+            "jobradar.identity.enabled=true",
+            "jobradar.identity.jwt-secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "jobradar.identity.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
         })
 class FoundationPersistenceIntegrationTest {
 
@@ -119,8 +130,17 @@ class FoundationPersistenceIntegrationTest {
     @Autowired
     JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    IdentityService identityService;
+
+    @Autowired
+    SecretCipher secretCipher;
+
     @BeforeEach
     void cleanDatabase() {
+        jdbcTemplate.update("DELETE FROM refresh_tokens");
+        jdbcTemplate.update("DELETE FROM email_verifications");
+        jdbcTemplate.update("DELETE FROM users");
         jdbcTemplate.update("DELETE FROM crawl_observations");
         jdbcTemplate.update("DELETE FROM job_posting_snapshots");
         jdbcTemplate.update("DELETE FROM job_posting_sources");
@@ -131,6 +151,94 @@ class FoundationPersistenceIntegrationTest {
         jdbcTemplate.update("DELETE FROM crawl_runs");
         jdbcTemplate.update("DELETE FROM job_sources");
         jdbcTemplate.update("DELETE FROM companies");
+    }
+
+    @Test
+    void flywayCreatesIdentityTables() {
+        Integer tableCount = jdbcTemplate.queryForObject(
+                """
+                SELECT COUNT(*)
+                FROM information_schema.tables
+                WHERE table_schema = DATABASE()
+                  AND table_name IN ('users', 'email_verifications', 'refresh_tokens')
+                """,
+                Integer.class);
+
+        assertThat(tableCount).isEqualTo(3);
+    }
+
+    @Test
+    void signupVerificationLoginAndRefreshReuseRevocationAreAtomic() {
+        String email = "security-" + UUID.randomUUID() + "@example.com";
+        identityService.signup(email, "correct horse battery");
+        SecretValue verificationToken = latestVerificationToken();
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT token_hash FROM email_verifications ORDER BY id DESC LIMIT 1",
+                        String.class))
+                .doesNotContain(verificationToken.value());
+        assertThat(latestVerificationEvent().payload().toString())
+                .doesNotContain(verificationToken.value())
+                .contains("encryptedToken");
+
+        assertThat(identityService.verifyEmail(verificationToken.value()).status())
+                .isEqualTo(UserStatus.ACTIVE);
+        assertThatThrownBy(() -> identityService.verifyEmail(verificationToken.value()))
+                .isInstanceOf(InvalidVerificationTokenException.class);
+
+        AuthenticationTokens original = identityService.login(email, "correct horse battery");
+        AuthenticationTokens rotated = identityService.refresh(original.refreshToken().value());
+
+        assertThat(rotated.refreshTokenFamilyId()).isEqualTo(original.refreshTokenFamilyId());
+        assertThat(rotated.refreshToken()).isNotEqualTo(original.refreshToken());
+        assertThatThrownBy(() -> identityService.refresh(original.refreshToken().value()))
+                .isInstanceOf(RefreshTokenReuseDetectedException.class);
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT status FROM refresh_tokens ORDER BY id", String.class))
+                .containsExactly("REUSE_DETECTED", "REVOKED");
+        assertThatThrownBy(() -> identityService.refresh(rotated.refreshToken().value()))
+                .isInstanceOf(com.jobradar.identity.InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void concurrentVerificationAllowsExactlyOneUse() throws Exception {
+        identityService.signup(
+                "once-" + UUID.randomUUID() + "@example.com", "correct horse battery");
+        String token = latestVerificationToken().value();
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> first = executor.submit(() -> verifyAfter(start, token));
+            Future<Boolean> second = executor.submit(() -> verifyAfter(start, token));
+            start.countDown();
+
+            assertThat(java.util.List.of(first.get(), second.get()))
+                    .containsExactlyInAnyOrder(true, false);
+            assertThat(jdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM email_verifications WHERE status = 'VERIFIED'",
+                            Long.class))
+                    .isEqualTo(1L);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void verificationResendIsRateLimitedPerUserAndWindow() {
+        String email = "rate-" + UUID.randomUUID() + "@example.com";
+        identityService.signup(email, "correct horse battery");
+        identityService.resendVerification(email);
+        identityService.resendVerification(email);
+
+        assertThatThrownBy(() -> identityService.resendVerification(email))
+                .isInstanceOf(VerificationRateLimitedException.class);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM email_verifications", Long.class))
+                .isEqualTo(3L);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM email_verifications WHERE status = 'PENDING'",
+                        Long.class))
+                .isEqualTo(1L);
     }
 
     @Test
@@ -570,6 +678,34 @@ class FoundationPersistenceIntegrationTest {
                     assertThat(posting.status()).isEqualTo(postingStatus);
                     assertThat(posting.postingVersion()).isEqualTo(postingVersion);
                 });
+    }
+
+    private EventEnvelope latestVerificationEvent() {
+        UUID eventId = jdbcTemplate.queryForObject(
+                """
+                SELECT event_id
+                FROM outbox_events
+                WHERE event_type = 'email.verification.requested.v1'
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (resultSet, rowNumber) -> UUID.fromString(resultSet.getString(1)));
+        return outboxRepository.findByEventId(eventId).orElseThrow().event();
+    }
+
+    private SecretValue latestVerificationToken() {
+        Object encrypted = latestVerificationEvent().payload().get("encryptedToken");
+        return secretCipher.decrypt(encrypted.toString());
+    }
+
+    private boolean verifyAfter(CountDownLatch start, String token) throws InterruptedException {
+        start.await();
+        try {
+            identityService.verifyEmail(token);
+            return true;
+        } catch (InvalidVerificationTokenException exception) {
+            return false;
+        }
     }
 
     private CrawlRun collectedRun(
