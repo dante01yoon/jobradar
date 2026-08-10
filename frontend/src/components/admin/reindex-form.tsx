@@ -1,0 +1,65 @@
+"use client";
+
+import { useActionState, useState } from "react";
+
+import { reindexAction } from "@/app/admin/actions";
+import { Field, FormMessage, SubmitButton } from "@/components/admin/form";
+import { IDLE_ACTION } from "@/lib/admin/action-state";
+
+const CONFIRM_WORD = "REINDEX";
+
+/**
+ * Reindexing rebuilds the whole index and swaps the alias. It is not destructive
+ * — MySQL stays canonical and reads keep hitting the old alias until the swap —
+ * but it is long-running and expensive, so it takes a typed confirmation rather
+ * than a click.
+ */
+export function ReindexForm() {
+  const [state, formAction] = useActionState(reindexAction, IDLE_ACTION);
+  const [confirm, setConfirm] = useState("");
+
+  return (
+    <form action={formAction} className="jr-card flex flex-col gap-4 p-4">
+      <Field
+        id="reindex-confirm"
+        label={`확인을 위해 ${CONFIRM_WORD}를 입력하세요`}
+        hint="중단되어도 이어서 재개할 수 있으며, 완료 전까지 기존 alias가 조회를 계속 처리합니다."
+      >
+        <input
+          id="reindex-confirm"
+          name="confirm"
+          type="text"
+          autoComplete="off"
+          value={confirm}
+          onChange={(event) => setConfirm(event.target.value)}
+          placeholder={CONFIRM_WORD}
+          className="jr-field max-w-xs font-mono"
+        />
+      </Field>
+
+      <div className="flex items-center gap-3">
+        <ReindexSubmit disabled={confirm !== CONFIRM_WORD} />
+        <FormMessage state={state} />
+      </div>
+    </form>
+  );
+}
+
+function ReindexSubmit({ disabled }: { disabled: boolean }) {
+  if (disabled) {
+    return (
+      <button
+        type="submit"
+        disabled
+        className="inline-flex h-9 cursor-not-allowed items-center rounded-lg border border-hairline px-3 text-sm font-medium text-ink-muted opacity-60"
+      >
+        재색인 실행
+      </button>
+    );
+  }
+  return (
+    <SubmitButton tone="critical" pendingLabel="재색인 중… (완료까지 기다립니다)">
+      재색인 실행
+    </SubmitButton>
+  );
+}
