@@ -1,15 +1,16 @@
-# JobRadar
+<img src="frontend/public/logo.svg" alt="JobRadar" width="220">
 
-JobRadar는 관심 기업의 공식 채용 정보를 주기적으로 수집해 신규·변경·종료·재오픈 공고를 탐지하고, 검색·통계·알림으로 제공하는 Java 21 백엔드 프로젝트다. 한 저장소의 명확한 도메인 모듈을 API와 독립 워커 프로세스로 실행하며, MySQL을 원본 저장소로 사용하고 Kafka Transactional Outbox로 후속 처리를 연결한다.
+JobRadar is a Java 21 backend that periodically collects official job postings from the companies you care about, detects new, changed, closed, and reopened listings, and exposes them through search, analytics, and notifications. A single repository holds clearly separated domain modules, run as an API server plus independent worker processes. MySQL is the system of record and a Kafka Transactional Outbox drives everything downstream.
 
-- [전체 제품 설계](2026-08-08-jobradar-design.md)
-- [기반 상세 설계](docs/superpowers/specs/2026-08-09-jobradar-foundation-design.md)
-- [구현 계획](docs/superpowers/plans/2026-08-09-jobradar-foundation-implementation.md)
-- [운영 Runbook](docs/runbooks/operations.md)
-- [성능 검증 보고서](docs/performance/2026-08-09-performance-report.md)
-- [릴리스 검증 기록](docs/verification/2026-08-09-release-verification.md)
+- [Product design](2026-08-08-jobradar-design.md) (Korean)
+- [Foundation design](docs/superpowers/specs/2026-08-09-jobradar-foundation-design.md) (Korean)
+- [Implementation plan](docs/superpowers/plans/2026-08-09-jobradar-foundation-implementation.md) (Korean)
+- [Frontend](frontend/README.md)
+- [Operations runbook](docs/runbooks/operations.md) (Korean)
+- [Performance report](docs/performance/2026-08-09-performance-report.md) (Korean)
+- [Release verification](docs/verification/2026-08-09-release-verification.md) (Korean)
 
-## 구현 범위
+## Scope
 
 ```mermaid
 flowchart LR
@@ -33,29 +34,29 @@ flowchart LR
     Collector --> Redis
 ```
 
-현재 다음 기능이 동작한다.
+The following works today.
 
-- 관리자 기업·출처 등록, MySQL lease 기반 동적 스케줄링, 수동 수집 요청
-- Ashby·Greenhouse 공식 API 수집과 사람인 RSS·원티드/잡코리아 HTML Fixture 어댑터
-- MySQL staging 참조형 Kafka 이벤트, generation 역전 방지, canonical 공고·출처 이력·버전 관리
-- BCrypt, JWT access token, 회전형 refresh token family, 재사용 탐지, 이메일 검증 상태, `USER`/`ADMIN` 권한
-- 관심 기업·지역·경력·직무·기술 조건, 내부 알림함 exactly-once, 즉시·1시간·일일 발송 계획
-- 이메일·Discord 발송, 재시도 lease, 결과 불명 시 `UNKNOWN` 보존
-- Elasticsearch 9 + Nori 검색, Redis cache-aside, 버전 순서 보장, 중단 후 재개 가능한 alias 재색인
-- 기술·경력·기업·지역 통계, Kafka DLQ 저장·운영자 재처리
-- Prometheus 경보와 Grafana 대시보드
+- Admin registration of companies and sources, MySQL lease-based dynamic scheduling, manual crawl requests
+- Official Ashby and Greenhouse API collection, plus Saramin RSS and Wanted/JobKorea HTML fixture adapters
+- Kafka events that reference MySQL staging rows, generation-inversion protection, canonical postings with source history and versioning
+- BCrypt, JWT access tokens, rotating refresh token families with reuse detection, email verification state, `USER`/`ADMIN` roles
+- Watch conditions by company, region, career range, job role, and skill; exactly-once internal inbox; immediate, hourly, and daily delivery plans
+- Email and Discord delivery, retry leases, `UNKNOWN` preserved when the outcome cannot be confirmed
+- Elasticsearch 9 + Nori search, Redis cache-aside, version-ordered indexing, resumable alias reindexing
+- Skill, career, company, and region analytics; Kafka DLQ persistence with operator replay
+- Prometheus alerts and Grafana dashboards
 
-## 요구 사항
+## Requirements
 
 - JDK 21
-- Docker와 Docker Compose
-- 예시 명령의 JSON 처리를 위한 `jq`
+- Docker and Docker Compose
+- `jq`, for the JSON handling in the example commands
 
-시스템 Gradle은 필요하지 않으며 저장소의 Gradle Wrapper를 사용한다.
+A system Gradle installation is not required — use the repository's Gradle Wrapper.
 
-## 로컬 전체 실행
+## Running the full stack locally
 
-환경 파일을 만들고 비밀값을 채운다.
+Create the environment file and fill in the secrets.
 
 ```bash
 cp .env.example .env
@@ -63,16 +64,16 @@ openssl rand -base64 32
 openssl rand -base64 32
 ```
 
-두 출력값을 각각 `.env`의 `IDENTITY_JWT_SECRET`, `IDENTITY_ENCRYPTION_KEY`에 넣는다. 로컬 관리자를 한 번 생성하려면 다음 값도 설정한다.
+Put the two outputs into `IDENTITY_JWT_SECRET` and `IDENTITY_ENCRYPTION_KEY` in `.env`. To create a local admin once, also set:
 
 ```dotenv
 BOOTSTRAP_ADMIN_EMAIL=admin@jobradar.local
-BOOTSTRAP_ADMIN_PASSWORD=12자-이상의-고유한-비밀번호
+BOOTSTRAP_ADMIN_PASSWORD=a-unique-password-of-at-least-12-characters
 ```
 
-첫 생성과 로그인 확인 후 `.env`에서 bootstrap 비밀번호를 제거하고 API 컨테이너를 재생성한다. 이미 활성화된 관리자가 존재하면 bootstrap은 계정을 덮어쓰지 않지만, 평문 비밀번호를 환경에 계속 두지 않는 편이 안전하다. `.env`는 Git에 포함되지 않는다.
+The password must be at least 12 characters — there is no complexity requirement, but a shorter value makes the API server fail to start. Bootstrap never overwrites an existing active admin, so use a fresh email if you need another account. Once the account is created and login is confirmed, clear the bootstrap password from `.env` and recreate the API container; leaving a plaintext password in the environment is unnecessary risk. `.env` is not tracked by Git.
 
-모든 애플리케이션, 검색, 관측 스택을 시작한다.
+Start the application, search, and observability stacks.
 
 ```bash
 docker compose --profile apps --profile search --profile observability \
@@ -80,48 +81,48 @@ docker compose --profile apps --profile search --profile observability \
 docker compose --profile apps --profile search --profile observability ps
 ```
 
-Kibana는 검색 처리에 필수인 서비스가 아니며 메모리를 많이 사용하므로 별도 프로필로 시작한다. Docker Desktop 메모리가 8GiB 이하라면 위 핵심 스택이 모두 healthy가 된 뒤 실행하는 것을 권장한다.
+Kibana is not required for search to work and uses a lot of memory, so it lives in its own profile. With 8 GiB or less of Docker Desktop memory, start it only after the core stack above is healthy.
 
 ```bash
 docker compose --profile search --profile search-ui up -d --wait kibana
 ```
 
-| 서비스 | 주소 |
+| Service | Address |
 |---|---|
 | API / health | `http://localhost:8080` / `/actuator/health` |
 | Elasticsearch | `http://localhost:9200` |
-| Kibana (선택) | `http://localhost:5601` |
+| Kibana (optional) | `http://localhost:5601` |
 | Prometheus | `http://localhost:9090` |
 | Grafana | `http://localhost:3000` |
 
-Grafana 로컬 기본 계정은 `.env`의 `GRAFANA_ADMIN_USER`와 `GRAFANA_ADMIN_PASSWORD`다. 실제 환경에서는 반드시 변경한다.
+The local Grafana account comes from `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` in `.env`. Always change these outside local development.
 
-MySQL·Kafka·Redis만 실행하려면 서비스 이름을 명시한다.
+To run only MySQL, Kafka, and Redis, name the services explicitly.
 
 ```bash
 docker compose up -d --wait mysql kafka redis
 ```
 
-정상 종료는 데이터를 보존한다.
+A clean shutdown preserves data.
 
 ```bash
 docker compose --profile apps --profile search --profile search-ui --profile observability down
 ```
 
-`docker compose down -v`는 MySQL·Elasticsearch·Redis·Prometheus·Grafana 데이터를 복구할 수 없게 삭제하므로 초기화가 명확히 필요할 때만 사용한다.
+`docker compose down -v` irrecoverably deletes MySQL, Elasticsearch, Redis, Prometheus, and Grafana data. Use it only when a reset is clearly what you want.
 
-## 관리자 로그인과 수집 E2E
+## Admin login and a collection end-to-end run
 
-Bootstrap 관리자로 로그인해 access token을 받는다.
+Log in as the bootstrap admin to get an access token.
 
 ```bash
 ACCESS_TOKEN=$(curl --silent http://localhost:8080/api/v1/auth/login \
   --header 'Content-Type: application/json' \
-  --data '{"email":"admin@jobradar.local","password":"12자-이상의-고유한-비밀번호"}' \
+  --data '{"email":"admin@jobradar.local","password":"a-unique-password-of-at-least-12-characters"}' \
   | jq -r '.accessToken')
 ```
 
-Fixture 기업과 HTML 출처를 등록하고 전체 비동기 파이프라인을 실행한다.
+Register a fixture company and an HTML source, then drive the whole asynchronous pipeline.
 
 ```bash
 COMPANY_ID=$(curl --silent http://localhost:8080/api/admin/companies \
@@ -147,56 +148,74 @@ curl --silent 'http://localhost:8080/api/postings?afterId=0&size=100' | jq
 curl --silent 'http://localhost:8080/api/v1/job-postings?query=backend' | jq
 ```
 
-출처 생성 직후 Scheduler가 먼저 실행할 수 있으므로 수동 실행 generation이 2 이상일 수 있다. generation은 출처별 단조 증가하며 늦게 끝난 과거 generation은 최신 상태를 덮어쓰지 않는다.
+The scheduler may run first right after a source is created, so a manual run can land on generation 2 or higher. Generations increase monotonically per source, and a late-finishing older generation never overwrites newer state.
 
-### 출처 설정 예시
+### Source configuration examples
 
-`configuration`만 아래처럼 바꾸어 동일한 관리자 API로 등록한다.
+Register these through the same admin API, changing only `configuration`.
 
-| 목적 | `sourceType` | `configuration` |
+| Purpose | `sourceType` | `configuration` |
 |---|---|---|
-| OpenAI 공식 채용 | `API` | `{"provider":"ASHBY","board":"openai","rateLimitCapacity":5,"rateLimitRefillSeconds":60}` |
-| Linear 공식 채용 | `API` | `{"provider":"ASHBY","board":"linear"}` |
-| Cloudflare 공식 채용 | `API` | `{"provider":"GREENHOUSE","board":"cloudflare"}` |
-| 사람인 모의 RSS | `RSS` | `{"fixture":"fixtures/saramin-jobs.xml"}` |
-| 원티드 모의 HTML | `HTML` | `{"fixture":"fixtures/wanted-jobs.html"}` |
-| 잡코리아 모의 HTML | `HTML` | `{"fixture":"fixtures/jobkorea-jobs.html"}` |
-| 결정적 JSON 테스트 | `FIXTURE` | `{"fixture":"fixtures/openai-jobs.json"}` |
+| OpenAI official board | `API` | `{"provider":"ASHBY","board":"openai","rateLimitCapacity":5,"rateLimitRefillSeconds":60}` |
+| Linear official board | `API` | `{"provider":"ASHBY","board":"linear"}` |
+| Cloudflare official board | `API` | `{"provider":"GREENHOUSE","board":"cloudflare"}` |
+| Saramin mock RSS | `RSS` | `{"fixture":"fixtures/saramin-jobs.xml"}` |
+| Wanted mock HTML | `HTML` | `{"fixture":"fixtures/wanted-jobs.html"}` |
+| JobKorea mock HTML | `HTML` | `{"fixture":"fixtures/jobkorea-jobs.html"}` |
+| Deterministic JSON test | `FIXTURE` | `{"fixture":"fixtures/openai-jobs.json"}` |
 
-API 어댑터는 HTTPS 고정 endpoint, 응답 크기·timeout 제한, redirect 차단, Redis 기반 출처별 rate limit을 적용한다. RSS/HTML은 설계상 외부 채용 플랫폼을 재현하는 classpath Fixture 전용이며 경로 이탈, XML 외부 엔티티, DTD를 차단한다. JavaScript 렌더링이 꼭 필요한 공식 출처가 현재 3개 수집 대상에는 없어 `BROWSER` 구현은 의도적으로 포함하지 않았다.
+The API adapter pins HTTPS endpoints and applies response size limits, timeouts, redirect blocking, and a Redis-backed per-source rate limit. RSS and HTML are deliberately classpath-fixture only — they reproduce external job platforms for testing — and block path traversal, XML external entities, and DTDs. `BROWSER` is intentionally unimplemented: none of the three current collection targets requires JavaScript rendering.
 
-## API 개요
+## API overview
 
-모든 응답은 `X-Correlation-Id`를 반환한다. 오류는 공통 `ApiError` 형식이다.
+Every response carries `X-Correlation-Id`. Errors use the shared `ApiError` shape.
 
-| 접근 | Method | Path | 역할 |
+| Access | Method | Path | Role |
 |---|---|---|---|
-| 공개 | `POST` | `/api/v1/auth/signup`, `/login`, `/refresh`, `/logout` | 계정과 토큰 lifecycle |
-| 공개 | `POST` | `/api/v1/auth/email-verifications`, `/resend` | 이메일 검증 |
-| 공개 | `GET` | `/api/postings`, `/api/postings/{id}` | cursor 기반 원본 조회 |
-| 공개 | `GET` | `/api/v1/job-postings`, `/{id}` | Elasticsearch 검색과 상세 조회 |
-| 공개 | `GET` | `/api/v1/analytics/**` | 기술·경력·기업·지역 통계 |
-| 사용자 | `GET` | `/api/v1/companies` | 관심 등록용 기업 목록 |
-| 사용자 | `POST/GET/PATCH/PUT/DELETE` | `/api/v1/watch-subscriptions/**` | 관심 조건 관리 |
-| 사용자 | `GET/PATCH` | `/api/v1/alerts/**` | 알림함 조회·읽음 처리 |
-| 사용자 | `PUT` | `/api/v1/notification-schedule` | `IMMEDIATE`·`HOURLY`·`DAILY` 설정 |
-| 사용자 | `POST` | `/api/v1/notification-channels/email`, `/discord` | 외부 알림 채널 등록 |
-| 관리자 | `POST/GET` | `/api/admin/companies`, `/job-sources`, `/crawl-runs` | 기업·출처·수집 운영 |
-| 관리자 | `GET/POST` | `/api/v1/admin/dead-letters/**` | DLQ 조회·재처리 |
-| 관리자 | `POST` | `/api/v1/admin/search/reindex` | 무중단 alias 재색인 |
+| Public | `POST` | `/api/v1/auth/signup`, `/login`, `/refresh`, `/logout` | Account and token lifecycle |
+| Public | `POST` | `/api/v1/auth/email-verifications`, `/resend` | Email verification |
+| Public | `GET` | `/api/postings`, `/api/postings/{id}` | Cursor-based reads of the system of record |
+| Public | `GET` | `/api/v1/job-postings`, `/{id}` | Elasticsearch search and detail |
+| Public | `GET` | `/api/v1/analytics/**` | Skill, career, company, and region analytics |
+| User | `GET` | `/api/v1/companies` | Company list for watch registration |
+| User | `POST/GET/PATCH/PUT/DELETE` | `/api/v1/watch-subscriptions/**` | Watch condition management |
+| User | `GET/PATCH` | `/api/v1/alerts/**` | Inbox reads and read-marking |
+| User | `PUT` | `/api/v1/notification-schedule` | `IMMEDIATE` / `HOURLY` / `DAILY` |
+| User | `POST` | `/api/v1/notification-channels/email`, `/discord` | External channel registration |
+| Admin | `POST/GET` | `/api/admin/companies`, `/job-sources`, `/crawl-runs` | Company, source, and collection operations |
+| Admin | `GET/POST` | `/api/v1/admin/dead-letters/**` | DLQ inspection and replay |
+| Admin | `POST` | `/api/v1/admin/search/reindex` | Zero-downtime alias reindex |
 
-사용자와 관리자 API는 `Authorization: Bearer <accessToken>`이 필요하다. Refresh·logout은 `Secure`, `HttpOnly`, `SameSite=Strict` refresh cookie와 Origin/CSRF 이중 검사를 사용하므로 브라우저 통합 환경은 HTTPS로 구성한다.
+User and admin APIs require `Authorization: Bearer <accessToken>`. Refresh and logout use a `Secure`, `HttpOnly`, `SameSite=Strict` refresh cookie with a double Origin/CSRF check, so a browser integration must be served over HTTPS — or go through a server-side proxy, which is what the bundled frontend does.
 
-## 빌드와 테스트
+## Frontend
 
-전체 자동 테스트:
+`frontend/` is the Next.js web client. It serves the public pages (job search, posting detail, hiring analytics) and a `ROLE_ADMIN` console at `/admin` (company and source registration, manual crawls, crawl history, DLQ replay, search reindex). The browser never calls the Spring API directly — the Next server makes every request — and admin tokens travel only in a sealed `httpOnly` cookie.
+
+```bash
+cd frontend
+cp .env.example .env.local
+openssl rand -base64 32   # put this in JOBRADAR_SESSION_SECRET in .env.local
+npm install
+npm run dev
+```
+
+It serves `http://localhost:3000`, with the admin console at `/admin`. Log in with the bootstrap admin account above.
+
+> Grafana also publishes on port 3000. When the `observability` profile is running, start the frontend elsewhere (`npm run dev -- --port 3001`). The admin console is unaffected by the port because it never issues cross-origin browser requests; if you later add a page that calls the API directly from the browser, match `IDENTITY_ALLOWED_ORIGINS` in `.env` to the port you chose.
+
+Environment variables and behavioural rules are documented in the [frontend README](frontend/README.md).
+
+## Build and test
+
+The full automated suite:
 
 ```bash
 JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home \
   ./gradlew clean test --no-daemon --max-workers=1
 ```
 
-기본 테스트는 순수 도메인 규칙, Spring Modulith 경계, MySQL Testcontainers, Kafka 중복·DLQ, API 보안 계약을 포함한다. 다음 live 테스트는 해당 로컬 서비스 또는 인터넷을 실제로 사용하므로 명시적으로 실행한다.
+The default suite covers pure domain rules, Spring Modulith boundaries, MySQL Testcontainers, Kafka duplication and DLQ handling, and API security contracts. The live tests below really use the corresponding local service or the public internet, so run them explicitly.
 
 ```bash
 JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home \
@@ -213,15 +232,15 @@ LIVE_REDIS_TESTS=true \
   ./gradlew :platform:redis:test --tests '*LiveIntegrationTest' --rerun-tasks
 ```
 
-100만 공고 성능 측정 결과와 재현 스크립트는 [성능 보고서](docs/performance/2026-08-09-performance-report.md)에 있다. 로컬 측정 p95는 Elasticsearch cache miss 48.082ms, cache hit 3.451ms, MySQL cursor 목록 7.842ms, 단건 조회 7.563ms였다. 이는 개발 장비 결과이며 운영 SLO로 과장하지 않는다.
+The one-million-posting measurements and the script to reproduce them are in the [performance report](docs/performance/2026-08-09-performance-report.md). Locally measured p95: Elasticsearch cache miss 48.082 ms, cache hit 3.451 ms, MySQL cursor list 7.842 ms, single fetch 7.563 ms. These are development-machine numbers and are not presented as production SLOs.
 
-## 장애·보안 원칙
+## Failure and security principles
 
-- MySQL이 canonical source of truth이며 Kafka 메시지에는 큰 수집 본문 대신 `crawlRunId` 참조만 담는다.
-- Outbox와 consumer idempotency로 at-least-once 전달을 견디고, 잘못된 Kafka 이벤트는 MySQL DLQ와 `.DLT` topic에 보존한다.
-- 조회 캐시는 Redis 장애 시 원본 저장소로 fail-open하지만 외부 API rate limit은 과호출을 막기 위해 fail-closed한다.
-- 검색 색인은 `postingVersion`이 낮은 이벤트를 무시하며, 재색인은 새 인덱스 dual-write와 alias swap을 사용한다.
-- 외부 알림은 성공을 확정할 수 없으면 `UNKNOWN`으로 남기고 자동 중복 발송하지 않는다.
-- JWT·암호화 키, SMTP 인증, Discord webhook, 비밀번호와 개인정보를 Git이나 오류 응답에 넣지 않는다.
+- MySQL is the canonical source of truth. Kafka messages carry a `crawlRunId` reference rather than a large collected body.
+- The outbox and consumer idempotency absorb at-least-once delivery; malformed Kafka events are preserved in the MySQL DLQ and the `.DLT` topic.
+- The read cache fails open to the system of record when Redis is down, but external API rate limiting fails closed to prevent over-calling.
+- Search indexing ignores events with a lower `postingVersion`; reindexing dual-writes to a new index and swaps the alias.
+- External notifications stay `UNKNOWN` when success cannot be confirmed, and are never automatically re-sent.
+- JWT and encryption keys, SMTP credentials, Discord webhooks, passwords, and personal data never go into Git or error responses.
 
-장애 확인, DLQ replay, 검색 재색인, 백업·복구 절차는 [운영 Runbook](docs/runbooks/operations.md)을 따른다.
+For outage triage, DLQ replay, search reindexing, and backup and restore procedures, follow the [operations runbook](docs/runbooks/operations.md).
