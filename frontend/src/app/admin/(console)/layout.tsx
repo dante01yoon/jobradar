@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 
 import { logoutAction } from "@/app/admin/actions";
 import { AdminNav } from "@/components/admin/admin-nav";
+import { LanguageToggle } from "@/components/language-toggle";
 import { RadarMark } from "@/components/site-header";
 import { SkipLink } from "@/components/skip-link";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -23,6 +25,8 @@ export default async function AdminConsoleLayout({
     return children;
   }
 
+  const t = await getTranslations("Admin.Layout");
+
   return (
     <div className="flex min-h-dvh flex-col">
       <SkipLink />
@@ -33,7 +37,7 @@ export default async function AdminConsoleLayout({
             className="flex shrink-0 items-center gap-2 text-[0.9375rem] font-semibold tracking-tight text-ink"
           >
             <RadarMark size={20} />
-            JobRadar <span className="font-normal text-ink-muted">관리자</span>
+            JobRadar <span className="font-normal text-ink-muted">{t("badge")}</span>
           </Link>
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden max-w-[16rem] truncate text-xs text-ink-muted sm:inline">
@@ -44,9 +48,10 @@ export default async function AdminConsoleLayout({
                 type="submit"
                 className="rounded-lg border border-hairline px-2.5 py-1.5 text-xs text-ink-secondary transition-colors hover:bg-inset hover:text-ink"
               >
-                로그아웃
+                {t("logout")}
               </button>
             </form>
+            <LanguageToggle />
             <ThemeToggle />
           </div>
         </div>
@@ -61,8 +66,7 @@ export default async function AdminConsoleLayout({
 
       <footer className="border-t border-hairline">
         <div className="mx-auto max-w-6xl px-4 py-4 text-xs text-ink-muted">
-          운영 절차는 저장소의 <code>docs/runbooks/operations.md</code>를 따릅니다. 수집 요청·DLQ
-          재처리·재색인은 실제 파이프라인을 움직입니다.
+          {t.rich("runbook", { code: (chunks) => <code>{chunks}</code> })}
         </div>
       </footer>
     </div>

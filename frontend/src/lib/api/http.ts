@@ -27,10 +27,15 @@ export class ApiResponseError extends Error {
   }
 }
 
-/** The API could not be reached at all — down, DNS, or timed out. */
+/**
+ * The API could not be reached at all — down, DNS, or timed out.
+ *
+ * The message is developer-facing and deliberately untranslated: readers see the
+ * wording `describeApiError` produces, which is the same text in their language.
+ */
 export class ApiUnreachableError extends Error {
   constructor(readonly cause: unknown) {
-    super(`JobRadar API에 연결할 수 없습니다 (${API_BASE_URL})`);
+    super(`Cannot reach the JobRadar API (${API_BASE_URL})`);
     this.name = "ApiUnreachableError";
   }
 }
@@ -124,7 +129,9 @@ export async function toResponseError(
 ): Promise<ApiResponseError> {
   const correlationId = response.headers.get("X-Correlation-Id") ?? fallbackCorrelationId;
   let code = `HTTP_${response.status}`;
-  let message = response.statusText || "API 요청이 실패했습니다";
+  // Left empty when the API says nothing useful; the UI substitutes its own
+  // translated wording rather than showing a raw status line.
+  let message = response.statusText;
   try {
     const body = (await response.json()) as Partial<ApiErrorBody>;
     if (typeof body?.code === "string") {

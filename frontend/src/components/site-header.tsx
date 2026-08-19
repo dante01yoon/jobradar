@@ -1,9 +1,13 @@
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 
+import { LanguageToggle } from "@/components/language-toggle";
 import { NavLink } from "@/components/nav-link";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export function SiteHeader() {
+  const t = useTranslations("Nav");
+
   return (
     <header className="sticky top-0 z-30 border-b border-hairline bg-plane/85 backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 sm:gap-6">
@@ -14,11 +18,12 @@ export function SiteHeader() {
           <RadarMark />
           JobRadar
         </Link>
-        <nav aria-label="주요 메뉴" className="flex items-center gap-1">
-          <NavLink href="/">공고 검색</NavLink>
-          <NavLink href="/analytics">채용 통계</NavLink>
+        <nav aria-label={t("primary")} className="flex items-center gap-1">
+          <NavLink href="/">{t("search")}</NavLink>
+          <NavLink href="/analytics">{t("analytics")}</NavLink>
         </nav>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <LanguageToggle />
           <ThemeToggle />
         </div>
       </div>

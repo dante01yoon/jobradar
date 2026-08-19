@@ -1,4 +1,6 @@
-import { formatNumber } from "@/lib/format";
+import { useFormatter, useTranslations } from "next-intl";
+
+import { EMPTY } from "@/lib/format";
 
 export type TableColumn = {
   key: string;
@@ -13,8 +15,11 @@ export type TableRow = Record<string, string | number>;
  * value on this page is reachable only through colour or hover.
  */
 export function DataTable({ columns, rows }: { columns: TableColumn[]; rows: TableRow[] }) {
+  const t = useTranslations("Charts");
+  const format = useFormatter();
+
   if (rows.length === 0) {
-    return <p className="px-1 py-6 text-center text-sm text-ink-muted">표시할 데이터가 없습니다.</p>;
+    return <p className="px-1 py-6 text-center text-sm text-ink-muted">{t("tableEmpty")}</p>;
   }
   return (
     <div className="overflow-x-auto">
@@ -48,7 +53,7 @@ export function DataTable({ columns, rows }: { columns: TableColumn[]; rows: Tab
                         : "text-left text-ink-secondary"
                     }`}
                   >
-                    {typeof value === "number" ? formatNumber(value) : (value ?? "—")}
+                    {typeof value === "number" ? format.number(value) : (value ?? EMPTY)}
                   </td>
                 );
               })}

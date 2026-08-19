@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { useFormatter, useTranslations } from "next-intl";
 
 import { StatusBadge } from "@/components/status-badge";
 import type { CompanyOption } from "@/lib/api/companies";
@@ -40,7 +41,12 @@ export function PostingCard({
   posting: PostingSummary;
   companies: CompanyOption[];
 }) {
-  const published = formatRelative(posting.publishedAt) ?? formatDate(posting.publishedAt);
+  const t = useTranslations("Posting");
+  const career = useTranslations("Career");
+  const company = useTranslations("Company");
+  const format = useFormatter();
+
+  const published = formatRelative(format, posting.publishedAt) ?? formatDate(format, posting.publishedAt);
   const snippet = posting.description?.replace(/\s+/g, " ").trim();
 
   return (
@@ -58,7 +64,7 @@ export function PostingCard({
         </div>
 
         <p className="text-sm text-ink-secondary">
-          {companyLabel(posting.companyId, companies)}
+          {companyLabel(company, posting.companyId, companies)}
         </p>
 
         {snippet ? (
@@ -66,17 +72,17 @@ export function PostingCard({
         ) : null}
 
         <dl className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
-          <Fact label="지역" value={posting.location ?? "미표기"} />
+          <Fact label={t("location")} value={posting.location ?? t("locationUnknown")} />
           <Separator />
-          <Fact label="경력" value={formatCareer(posting.careerMin, posting.careerMax)} />
+          <Fact label={t("career")} value={formatCareer(career, posting.careerMin, posting.careerMax)} />
           {posting.employmentType ? (
             <>
               <Separator />
-              <Fact label="고용 형태" value={posting.employmentType} />
+              <Fact label={t("employmentType")} value={posting.employmentType} />
             </>
           ) : null}
           <Separator />
-          <Fact label="게시" value={published} />
+          <Fact label={t("publishedLabel")} value={published} />
         </dl>
       </article>
     </li>

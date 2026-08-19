@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 
 import { requestCrawlAction } from "@/app/admin/actions";
@@ -11,13 +12,14 @@ import { IDLE_ACTION } from "@/lib/admin/action-state";
  * generation each time and an older generation can never overwrite a newer state.
  */
 export function CrawlButton({ sourceId }: { sourceId: number }) {
+  const t = useTranslations("Admin.JobSources");
   const [state, formAction] = useActionState(requestCrawlAction, IDLE_ACTION);
 
   return (
     <form action={formAction} className="flex flex-col items-end gap-1">
       <input type="hidden" name="sourceId" value={sourceId} />
-      <SubmitButton tone="quiet" pendingLabel="요청 중…">
-        지금 수집
+      <SubmitButton tone="quiet" pendingLabel={t("crawlPending")}>
+        {t("crawlNow")}
       </SubmitButton>
       {state.status !== "idle" ? (
         <div className="max-w-64 text-right">

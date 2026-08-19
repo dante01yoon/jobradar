@@ -16,7 +16,8 @@ export type CompanyOption = { id: number; name: string };
  * this module logs in server-side and caches the id → name map so the UI can show
  * real names. The credentials and the token never leave this process. With the
  * variables unset (the default) every lookup fails open and the UI falls back to
- * `기업 #<id>`, which is why nothing in the app awaits this on the critical path.
+ * the `Company.fallback` label, which is why nothing in the app awaits this on
+ * the critical path.
  */
 const ADMIN_EMAIL = process.env.JOBRADAR_ADMIN_EMAIL?.trim();
 const ADMIN_PASSWORD = process.env.JOBRADAR_ADMIN_PASSWORD;
@@ -70,7 +71,7 @@ async function loadCompanies(): Promise<CompanyOption[]> {
     if (!warned) {
       warned = true;
       console.warn(
-        "[jobradar] 기업 이름 조회를 건너뜁니다. 공고는 기업 ID로 표시됩니다.",
+        "[jobradar] Skipping company name lookup; postings will show the company id.",
         error instanceof Error ? error.message : error,
       );
     }

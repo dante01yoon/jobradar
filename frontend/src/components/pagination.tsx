@@ -1,11 +1,15 @@
+import { useFormatter, useTranslations } from "next-intl";
+
 import { FilterLink } from "@/components/filter-link";
 import type { SearchQuery } from "@/lib/api/postings";
-import { formatNumber } from "@/lib/format";
-import { lastReachablePage, searchHref } from "@/lib/search-params";
+import { MAX_SEARCH_WINDOW, lastReachablePage, searchHref } from "@/lib/search-params";
 
 const WINDOW = 2;
 
 export function Pagination({ query, total }: { query: SearchQuery; total: number }) {
+  const t = useTranslations("Pagination");
+  const format = useFormatter();
+
   const lastPage = lastReachablePage(total, query.size);
   if (lastPage <= 0) {
     return null;
@@ -15,16 +19,16 @@ export function Pagination({ query, total }: { query: SearchQuery; total: number
   const truncated = Math.ceil(total / query.size) - 1 > lastPage;
 
   return (
-    <nav aria-label="검색 결과 페이지" className="flex flex-col items-center gap-2 pt-2">
+    <nav aria-label={t("label")} className="flex flex-col items-center gap-2 pt-2">
       <ul className="flex flex-wrap items-center justify-center gap-1">
         <li>
           <Step
             query={query}
             page={query.page - 1}
             disabled={query.page === 0}
-            label="이전 페이지"
+            label={t("previousPage")}
           >
-            이전
+            {t("previous")}
           </Step>
         </li>
         {pages.map((page, index) =>
@@ -36,7 +40,7 @@ export function Pagination({ query, total }: { query: SearchQuery; total: number
             <li key={page}>
               <FilterLink
                 href={searchHref(query, { page })}
-                aria-label={`${page + 1} 페이지`}
+                aria-label={t("page", { page: page + 1 })}
                 aria-current={page === query.page ? "page" : undefined}
                 className={`flex h-9 min-w-9 items-center justify-center rounded-lg px-2 text-sm tabular-nums transition-colors ${
                   page === query.page
@@ -44,7 +48,7 @@ export function Pagination({ query, total }: { query: SearchQuery; total: number
                     : "border border-hairline text-ink-secondary hover:bg-inset hover:text-ink"
                 }`}
               >
-                {page + 1}
+                {format.number(page + 1)}
               </FilterLink>
             </li>
           ),
@@ -54,17 +58,14 @@ export function Pagination({ query, total }: { query: SearchQuery; total: number
             query={query}
             page={query.page + 1}
             disabled={query.page >= lastPage}
-            label="다음 페이지"
+            label={t("nextPage")}
           >
-            다음
+            {t("next")}
           </Step>
         </li>
       </ul>
       {truncated ? (
-        <p className="text-xs text-ink-muted">
-          검색 색인은 상위 {formatNumber(10_000)}건까지 페이지로 열람할 수 있습니다. 더 좁은
-          조건으로 검색하세요.
-        </p>
+        <p className="text-xs text-ink-muted">{t("truncated", { limit: MAX_SEARCH_WINDOW })}</p>
       ) : null}
     </nav>
   );

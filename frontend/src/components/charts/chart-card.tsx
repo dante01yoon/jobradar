@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 
 /**
@@ -19,6 +20,7 @@ export function ChartCard({
   chart: React.ReactNode;
   table: React.ReactNode;
 }) {
+  const t = useTranslations("Charts");
   const [view, setView] = useState<"chart" | "table">("chart");
   const panelId = useId();
 
@@ -33,7 +35,7 @@ export function ChartCard({
           {action}
           <div
             role="group"
-            aria-label={`${title} 보기 방식`}
+            aria-label={t("viewMode", { title })}
             className="flex rounded-lg border border-hairline p-0.5"
           >
             <ViewButton
@@ -41,14 +43,14 @@ export function ChartCard({
               onClick={() => setView("chart")}
               controls={panelId}
             >
-              차트
+              {t("chart")}
             </ViewButton>
             <ViewButton
               active={view === "table"}
               onClick={() => setView("table")}
               controls={panelId}
             >
-              표
+              {t("table")}
             </ViewButton>
           </div>
         </div>

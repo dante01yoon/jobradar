@@ -1,3 +1,5 @@
+import { useTranslations } from "next-intl";
+
 import type { CrawlRunStatus, DeadLetterStatus } from "@/lib/api/types";
 
 type Tone = "good" | "critical" | "muted" | "progress";
@@ -19,29 +21,41 @@ function Pill({ tone, label }: { tone: Tone; label: string }) {
   );
 }
 
-const CRAWL_RUN: Record<CrawlRunStatus, { tone: Tone; label: string }> = {
-  REQUESTED: { tone: "progress", label: "요청됨" },
-  COLLECTING: { tone: "progress", label: "수집 중" },
-  COLLECTED_FULL: { tone: "progress", label: "수집 완료" },
-  COLLECTED_PARTIAL: { tone: "progress", label: "부분 수집" },
-  PROCESSING: { tone: "progress", label: "처리 중" },
-  PROCESSED: { tone: "good", label: "완료" },
-  FAILED: { tone: "critical", label: "실패" },
-  STALE: { tone: "muted", label: "무효" },
+/** Only the tone lives here; the wording comes from the message catalogue. */
+const CRAWL_RUN_TONE: Record<CrawlRunStatus, Tone> = {
+  REQUESTED: "progress",
+  COLLECTING: "progress",
+  COLLECTED_FULL: "progress",
+  COLLECTED_PARTIAL: "progress",
+  PROCESSING: "progress",
+  PROCESSED: "good",
+  FAILED: "critical",
+  STALE: "muted",
 };
 
 export function CrawlRunStatusPill({ status }: { status: CrawlRunStatus }) {
-  const entry = CRAWL_RUN[status] ?? { tone: "muted" as const, label: status };
-  return <Pill tone={entry.tone} label={entry.label} />;
+  const t = useTranslations("Admin.CrawlRunStatus");
+  const tone = CRAWL_RUN_TONE[status];
+  // An unrecognised status is shown verbatim rather than as a missing-key path.
+  return tone === undefined ? (
+    <Pill tone="muted" label={status} />
+  ) : (
+    <Pill tone={tone} label={t(status)} />
+  );
 }
 
-const DEAD_LETTER: Record<DeadLetterStatus, { tone: Tone; label: string }> = {
-  PENDING: { tone: "critical", label: "대기" },
-  REPLAYING: { tone: "progress", label: "재처리 중" },
-  REPLAYED: { tone: "good", label: "재처리됨" },
+const DEAD_LETTER_TONE: Record<DeadLetterStatus, Tone> = {
+  PENDING: "critical",
+  REPLAYING: "progress",
+  REPLAYED: "good",
 };
 
 export function DeadLetterStatusPill({ status }: { status: DeadLetterStatus }) {
-  const entry = DEAD_LETTER[status] ?? { tone: "muted" as const, label: status };
-  return <Pill tone={entry.tone} label={entry.label} />;
+  const t = useTranslations("Admin.DeadLetterStatus");
+  const tone = DEAD_LETTER_TONE[status];
+  return tone === undefined ? (
+    <Pill tone="muted" label={status} />
+  ) : (
+    <Pill tone={tone} label={t(status)} />
+  );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useRef } from "react";
 
 import { useFilterNavigation } from "@/components/filter-navigation";
@@ -10,6 +11,7 @@ import {
   PAGE_SIZE_OPTIONS,
   STATUS_OPTIONS,
   hasActiveFilters,
+  statusLabelKey,
 } from "@/lib/search-params";
 
 /**
@@ -26,6 +28,8 @@ export function SearchFilters({
   locations: string[];
   companies: CompanyOption[];
 }) {
+  const t = useTranslations("SearchFilters");
+  const status = useTranslations("Status");
   const { navigate } = useFilterNavigation();
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -43,16 +47,16 @@ export function SearchFilters({
     const companyId = String(data.get("companyId") ?? "").trim();
     if (companyId && Number(companyId) > 0) params.set("companyId", companyId);
 
-    // The API filters by range overlap, so one "내 연차" value maps to both bounds:
-    // it keeps postings whose range contains that year.
+    // The API filters by range overlap, so one "years of experience" value maps to
+    // both bounds: it keeps postings whose range contains that year.
     const career = String(data.get("career") ?? "").trim();
     if (career !== "" && Number.isInteger(Number(career)) && Number(career) >= 0) {
       params.set("careerMin", career);
       params.set("careerMax", career);
     }
 
-    const status = String(data.get("status") ?? "OPEN");
-    if (status !== "OPEN") params.set("status", status);
+    const statusValue = String(data.get("status") ?? "OPEN");
+    if (statusValue !== "OPEN") params.set("status", statusValue);
 
     const size = String(data.get("size") ?? DEFAULT_PAGE_SIZE);
     if (Number(size) !== DEFAULT_PAGE_SIZE) params.set("size", size);
@@ -75,7 +79,7 @@ export function SearchFilters({
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
         <div className="min-w-0 flex-1">
           <label className="jr-label" htmlFor="filter-q">
-            검색어
+            {t("query")}
           </label>
           <div className="flex gap-2">
             <input
@@ -83,7 +87,7 @@ export function SearchFilters({
               name="q"
               type="search"
               defaultValue={query.query ?? ""}
-              placeholder="직무, 기술, 공고 내용"
+              placeholder={t("queryPlaceholder")}
               className="jr-field"
               autoComplete="off"
             />
@@ -91,13 +95,13 @@ export function SearchFilters({
               type="submit"
               className="shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-ink transition-colors hover:bg-accent-hover"
             >
-              검색
+              {t("submit")}
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:w-auto">
-          <Field id="filter-location" label="지역">
+          <Field id="filter-location" label={t("location")}>
             <select
               id="filter-location"
               name="location"
@@ -105,7 +109,7 @@ export function SearchFilters({
               onChange={autoSubmit}
               className="jr-field"
             >
-              <option value="">전체</option>
+              <option value="">{t("all")}</option>
               {/* A hand-typed location would silently return nothing: the index
                   filters `location.keyword` by exact term. These come from the
                   analytics regions, so every option is a value that exists. */}
@@ -120,7 +124,7 @@ export function SearchFilters({
             </select>
           </Field>
 
-          <Field id="filter-company" label="기업">
+          <Field id="filter-company" label={t("company")}>
             {companies.length > 0 ? (
               <select
                 id="filter-company"
@@ -129,7 +133,7 @@ export function SearchFilters({
                 onChange={autoSubmit}
                 className="jr-field"
               >
-                <option value="">전체</option>
+                <option value="">{t("all")}</option>
                 {companies.map((company) => (
                   <option key={company.id} value={company.id}>
                     {company.name}
@@ -145,13 +149,13 @@ export function SearchFilters({
                 step={1}
                 inputMode="numeric"
                 defaultValue={query.companyId ?? ""}
-                placeholder="기업 ID"
+                placeholder={t("companyIdPlaceholder")}
                 className="jr-field"
               />
             )}
           </Field>
 
-          <Field id="filter-career" label="경력 (년)">
+          <Field id="filter-career" label={t("career")}>
             <input
               id="filter-career"
               name="career"
@@ -161,12 +165,12 @@ export function SearchFilters({
               step={1}
               inputMode="numeric"
               defaultValue={career}
-              placeholder="무관"
+              placeholder={t("careerPlaceholder")}
               className="jr-field"
             />
           </Field>
 
-          <Field id="filter-status" label="상태">
+          <Field id="filter-status" label={t("status")}>
             <select
               id="filter-status"
               name="status"
@@ -175,8 +179,8 @@ export function SearchFilters({
               className="jr-field"
             >
               {STATUS_OPTIONS.map((option) => (
-                <option key={option.label} value={option.value}>
-                  {option.label}
+                <option key={statusLabelKey(option)} value={option}>
+                  {status(statusLabelKey(option))}
                 </option>
               ))}
             </select>
@@ -185,7 +189,7 @@ export function SearchFilters({
       </div>
 
       <div className="mt-3 flex items-center justify-between gap-3 border-t border-hairline pt-3">
-        <p className="text-xs text-ink-muted">입력한 연차를 포함하는 공고를 찾습니다.</p>
+        <p className="text-xs text-ink-muted">{t("careerHint")}</p>
         <div className="flex items-center gap-3">
           {hasActiveFilters(query) ? (
             <button
@@ -193,11 +197,11 @@ export function SearchFilters({
               onClick={() => navigate("/")}
               className="text-xs font-medium text-accent underline-offset-4 hover:underline"
             >
-              필터 초기화
+              {t("reset")}
             </button>
           ) : null}
           <label className="flex items-center gap-1.5 text-xs text-ink-secondary">
-            표시 개수
+            {t("pageSize")}
             <select
               name="size"
               defaultValue={String(query.size)}
