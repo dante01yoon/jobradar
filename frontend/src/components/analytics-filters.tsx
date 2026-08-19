@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useRef } from "react";
 
 import { useFilterNavigation } from "@/components/filter-navigation";
@@ -17,6 +18,7 @@ export function AnalyticsFilters({
   query: AnalyticsQuery;
   companies: CompanyOption[];
 }) {
+  const t = useTranslations("AnalyticsFilters");
   const { navigate } = useFilterNavigation();
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -49,7 +51,7 @@ export function AnalyticsFilters({
     >
       <div className="w-32">
         <label className="jr-label" htmlFor="analytics-top">
-          상위 항목 수
+          {t("top")}
         </label>
         <select
           id="analytics-top"
@@ -60,7 +62,7 @@ export function AnalyticsFilters({
         >
           {TOP_OPTIONS.map((option) => (
             <option key={option} value={option}>
-              {option}개
+              {t("topOption", { count: option })}
             </option>
           ))}
         </select>
@@ -68,7 +70,7 @@ export function AnalyticsFilters({
 
       <div className="w-52">
         <label className="jr-label" htmlFor="analytics-company">
-          기업 (추이)
+          {t("company")}
         </label>
         {companies.length > 0 ? (
           <select
@@ -78,7 +80,7 @@ export function AnalyticsFilters({
             onChange={autoSubmit}
             className="jr-field"
           >
-            <option value="">선택 안 함</option>
+            <option value="">{t("companyNone")}</option>
             {companies.map((company) => (
               <option key={company.id} value={company.id}>
                 {company.name}
@@ -95,14 +97,14 @@ export function AnalyticsFilters({
               step={1}
               inputMode="numeric"
               defaultValue={query.companyId ?? ""}
-              placeholder="기업 ID"
+              placeholder={t("companyIdPlaceholder")}
               className="jr-field"
             />
             <button
               type="submit"
               className="shrink-0 rounded-lg border border-hairline px-3 text-sm text-ink-secondary transition-colors hover:bg-inset hover:text-ink"
             >
-              적용
+              {t("apply")}
             </button>
           </div>
         )}
@@ -110,7 +112,7 @@ export function AnalyticsFilters({
 
       <div className="w-32">
         <label className="jr-label" htmlFor="analytics-days">
-          기간 (추이)
+          {t("days")}
         </label>
         <select
           id="analytics-days"
@@ -121,7 +123,7 @@ export function AnalyticsFilters({
         >
           {DAY_OPTIONS.map((option) => (
             <option key={option} value={option}>
-              최근 {option}일
+              {t("daysOption", { days: option })}
             </option>
           ))}
         </select>

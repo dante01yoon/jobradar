@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { useFormatter, useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
 
 import { Notice } from "@/components/notice";
 import { StatusBadge } from "@/components/status-badge";
-import { listCompanies } from "@/lib/api/companies";
+import { listCompanies, type CompanyOption } from "@/lib/api/companies";
 import { describeApiError } from "@/lib/api/describe-error";
 import { getPosting } from "@/lib/api/postings";
 import type { JobPostingView } from "@/lib/api/types";
@@ -15,16 +17,17 @@ export const dynamic = "force-dynamic";
 type Params = Promise<{ id: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const t = await getTranslations("Metadata");
   const { id } = await params;
   const postingId = Number(id);
   if (!Number.isSafeInteger(postingId) || postingId < 1) {
-    return { title: "공고" };
+    return { title: t("posting") };
   }
   try {
     const posting = await getPosting(postingId);
-    return { title: posting?.title ?? "공고" };
+    return { title: posting?.title ?? t("posting") };
   } catch {
-    return { title: "공고" };
+    return { title: t("posting") };
   }
 }
 
@@ -39,7 +42,7 @@ export default async function PostingDetailPage({ params }: { params: Params }) 
   try {
     posting = await getPosting(postingId);
   } catch (error) {
-    const notice = describeApiError(error);
+    const notice = await describeApiError(error);
     return (
       <div className="mx-auto max-w-3xl px-4 py-8">
         <Notice tone={notice.tone} title={notice.title}>
@@ -54,16 +57,33 @@ export default async function PostingDetailPage({ params }: { params: Params }) 
   }
 
   const companies = await listCompanies();
-  const published = formatRelative(posting.publishedAt);
+
+  return <PostingDetail posting={posting} companies={companies} />;
+}
+
+function PostingDetail({
+  posting,
+  companies,
+}: {
+  posting: JobPostingView;
+  companies: CompanyOption[];
+}) {
+  const t = useTranslations("Posting");
+  const common = useTranslations("Common");
+  const career = useTranslations("Career");
+  const company = useTranslations("Company");
+  const format = useFormatter();
+
+  const published = formatRelative(format, posting.publishedAt);
 
   return (
     <article className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6 sm:py-8">
-      <nav aria-label="이동 경로">
+      <nav aria-label={t("breadcrumb")}>
         <Link
           href="/"
           className="inline-flex items-center gap-1 text-sm text-ink-secondary transition-colors hover:text-ink"
         >
-          <span aria-hidden="true">←</span> 공고 검색으로
+          <span aria-hidden="true">←</span> {common("toSearch")}
         </Link>
       </nav>
 
@@ -84,40 +104,45 @@ export default async function PostingDetailPage({ params }: { params: Params }) 
             href={`/?companyId=${posting.companyId}`}
             className="font-medium text-accent underline-offset-4 hover:underline"
           >
-            {companyLabel(posting.companyId, companies)}
+            {companyLabel(company, posting.companyId, companies)}
           </Link>
-          {published ? <span className="text-ink-muted"> · {published} 게시</span> : null}
+          {published ? (
+            <span className="text-ink-muted">{t("publishedRelative", { published })}</span>
+          ) : null}
         </p>
       </header>
 
       <dl className="jr-card grid grid-cols-1 gap-px overflow-hidden bg-hairline sm:grid-cols-2">
-        <Detail label="지역" value={posting.location ?? "미표기"} />
-        <Detail label="경력" value={formatCareer(posting.careerMin, posting.careerMax)} />
-        <Detail label="게시일" value={formatDateTime(posting.publishedAt)} />
-        <Detail label="마감일" value={formatDateTime(posting.expiresAt)} />
+        <Detail label={t("location")} value={posting.location ?? t("locationUnknown")} />
+        <Detail
+          label={t("career")}
+          value={formatCareer(career, posting.careerMin, posting.careerMax)}
+        />
+        <Detail label={t("publishedAt")} value={formatDateTime(format, posting.publishedAt)} />
+        <Detail label={t("expiresAt")} value={formatDateTime(format, posting.expiresAt)} />
       </dl>
 
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold text-ink">공고 내용</h2>
+        <h2 className="text-sm font-semibold text-ink">{t("bodyHeading")}</h2>
         {posting.description?.trim() ? (
           // Rendered as text, never as markup: the body is external, untrusted input.
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-secondary">
             {posting.description}
           </p>
         ) : (
-          <p className="text-sm text-ink-muted">수집된 본문이 없습니다.</p>
+          <p className="text-sm text-ink-muted">{t("bodyEmpty")}</p>
         )}
       </section>
 
       <footer className="border-t border-hairline pt-4 text-xs text-ink-muted">
         <p>
-          공고 #{posting.id} · 버전 {posting.postingVersion} · 최근 갱신{" "}
-          {formatDateTime(posting.updatedAt)}
+          {t("meta", {
+            id: posting.id,
+            version: posting.postingVersion,
+            updatedAt: formatDateTime(format, posting.updatedAt),
+          })}
         </p>
-        <p className="mt-1">
-          버전은 수집 파이프라인이 변경을 감지할 때마다 증가하며, 낮은 버전의 이벤트는 최신 상태를
-          덮어쓰지 않습니다.
-        </p>
+        <p className="mt-1">{t("versionNote")}</p>
       </footer>
     </article>
   );

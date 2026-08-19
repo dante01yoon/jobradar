@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useFormStatus } from "react-dom";
 
 import type { ActionState } from "@/lib/admin/action-state";
@@ -13,6 +14,7 @@ export function SubmitButton({
   pendingLabel?: string;
   tone?: "accent" | "quiet" | "critical";
 }) {
+  const t = useTranslations("Admin.Form");
   const { pending } = useFormStatus();
   const base =
     "inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60";
@@ -24,7 +26,7 @@ export function SubmitButton({
         : "border border-hairline text-ink-secondary hover:bg-inset hover:text-ink";
   return (
     <button type="submit" disabled={pending} className={`${base} ${style}`}>
-      {pending ? (pendingLabel ?? "처리 중…") : children}
+      {pending ? (pendingLabel ?? t("pending")) : children}
     </button>
   );
 }
@@ -34,6 +36,7 @@ export function SubmitButton({
  * reinforces it, so it survives greyscale and any CVD.
  */
 export function FormMessage({ state }: { state: ActionState }) {
+  const t = useTranslations("Admin.Form");
   if (state.status === "idle" || state.message === "") {
     return null;
   }
@@ -47,7 +50,7 @@ export function FormMessage({ state }: { state: ActionState }) {
         {failed ? "✕" : "✓"}
       </span>
       <span className="text-ink-secondary">
-        <strong className="font-medium text-ink">{failed ? "실패" : "완료"}</strong> ·{" "}
+        <strong className="font-medium text-ink">{failed ? t("failed") : t("succeeded")}</strong> ·{" "}
         {state.message}
       </span>
     </p>

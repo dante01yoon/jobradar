@@ -1,10 +1,11 @@
 "use client";
 
+import { useFormatter, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 
 import { useMeasuredWidth } from "@/components/charts/use-measured-width";
 import type { CompanyTrendPoint } from "@/lib/api/types";
-import { formatMonthDay, formatNumber } from "@/lib/format";
+import { formatMonthDay, type Translator } from "@/lib/format";
 
 /**
  * Three distinct lifecycle series, so categorical colour — validated slots 1–3,
@@ -13,9 +14,9 @@ import { formatMonthDay, formatNumber } from "@/lib/format";
  * lines where they fit, and the card's table twin carries every value.
  */
 const SERIES = [
-  { key: "created", label: "신규", color: "var(--series-1)" },
-  { key: "closed", label: "마감", color: "var(--series-2)" },
-  { key: "reopened", label: "재오픈", color: "var(--series-3)" },
+  { key: "created", labelKey: "seriesCreated", color: "var(--series-1)" },
+  { key: "closed", labelKey: "seriesClosed", color: "var(--series-2)" },
+  { key: "reopened", labelKey: "seriesReopened", color: "var(--series-3)" },
 ] as const;
 
 const HEIGHT = 264;
@@ -25,6 +26,8 @@ const MIN_PLOT_WIDTH = 160;
 const LABEL_MIN_GAP = 15;
 
 export function TrendChart({ points }: { points: CompanyTrendPoint[] }) {
+  const t = useTranslations("Charts");
+  const format = useFormatter();
   const [containerRef, width] = useMeasuredWidth<HTMLDivElement>();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
@@ -40,11 +43,7 @@ export function TrendChart({ points }: { points: CompanyTrendPoint[] }) {
   }, [points]);
 
   if (points.length === 0) {
-    return (
-      <p className="py-14 text-center text-sm text-ink-muted">
-        선택한 기간에 기록된 공고 변화가 없습니다.
-      </p>
-    );
+    return <p className="py-14 text-center text-sm text-ink-muted">{t("trendEmpty")}</p>;
   }
 
   const xFor = (index: number) =>
@@ -54,7 +53,7 @@ export function TrendChart({ points }: { points: CompanyTrendPoint[] }) {
   const yFor = (value: number) => PAD.top + plotHeight - (value / scale.max) * plotHeight;
 
   const xTickIndices = pickTickIndices(points.length, plotWidth);
-  const endLabels = placeEndLabels(points, yFor);
+  const endLabels = placeEndLabels(t, points, yFor);
   const active = activeIndex === null ? null : (points[activeIndex] ?? null);
 
   function handlePointer(event: React.PointerEvent<SVGSVGElement>) {
@@ -83,7 +82,7 @@ export function TrendChart({ points }: { points: CompanyTrendPoint[] }) {
           height={HEIGHT}
           viewBox={`0 0 ${Math.max(width, PAD.left + MIN_PLOT_WIDTH + PAD.right)} ${HEIGHT}`}
           role="img"
-          aria-label={`기업 공고 추이. ${points.length}일간 신규·마감·재오픈 건수. 값은 표 보기에서 확인할 수 있습니다.`}
+          aria-label={t("trendLabel", { days: points.length })}
           tabIndex={0}
           className="touch-pan-y outline-offset-4"
           onPointerMove={handlePointer}
@@ -111,7 +110,7 @@ export function TrendChart({ points }: { points: CompanyTrendPoint[] }) {
                 fill="var(--text-muted)"
                 style={{ fontVariantNumeric: "tabular-nums" }}
               >
-                {formatNumber(tick)}
+                {format.number(tick)}
               </text>
             </g>
           ))}
@@ -135,7 +134,7 @@ export function TrendChart({ points }: { points: CompanyTrendPoint[] }) {
               fill="var(--text-muted)"
               style={{ fontVariantNumeric: "tabular-nums" }}
             >
-              {formatMonthDay(points[index]!.date)}
+              {formatMonthDay(format, points[index]!.date)}
             </text>
           ))}
 
@@ -217,6 +216,9 @@ export function TrendChart({ points }: { points: CompanyTrendPoint[] }) {
 }
 
 function Tooltip({ point, left }: { point: CompanyTrendPoint; left: number }) {
+  const t = useTranslations("Charts");
+  const format = useFormatter();
+
   return (
     <div
       role="status"
@@ -232,9 +234,9 @@ function Tooltip({ point, left }: { point: CompanyTrendPoint; left: number }) {
               className="h-0.5 w-3 shrink-0 rounded-full"
               style={{ backgroundColor: series.color }}
             />
-            <dt className="text-xs text-ink-secondary">{series.label}</dt>
+            <dt className="text-xs text-ink-secondary">{t(series.labelKey)}</dt>
             <dd className="ml-auto text-sm font-semibold tabular-nums text-ink">
-              {formatNumber(point[series.key])}
+              {format.number(point[series.key])}
             </dd>
           </div>
         ))}
@@ -244,6 +246,7 @@ function Tooltip({ point, left }: { point: CompanyTrendPoint; left: number }) {
 }
 
 function Legend() {
+  const t = useTranslations("Charts");
   return (
     <ul className="flex flex-wrap items-center gap-x-4 gap-y-1">
       {SERIES.map((series) => (
@@ -253,7 +256,7 @@ function Legend() {
             className="h-0.5 w-4 rounded-full"
             style={{ backgroundColor: series.color }}
           />
-          {series.label}
+          {t(series.labelKey)}
         </li>
       ))}
     </ul>
@@ -296,6 +299,7 @@ function pickTickIndices(count: number, plotWidth: number): number[] {
  * all still carry it.
  */
 function placeEndLabels(
+  t: Translator<"Charts">,
   points: CompanyTrendPoint[],
   yFor: (value: number) => number,
 ): { key: string; y: number; text: string }[] {
@@ -306,7 +310,7 @@ function placeEndLabels(
   const candidates = SERIES.map((series) => ({
     key: series.key,
     y: yFor(last[series.key]),
-    text: `${series.label} ${formatNumber(last[series.key])}`,
+    text: t("endLabel", { label: t(series.labelKey), value: last[series.key] }),
   })).sort((left, right) => left.y - right.y);
 
   const placed: { key: string; y: number; text: string }[] = [];

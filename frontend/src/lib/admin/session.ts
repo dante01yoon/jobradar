@@ -52,11 +52,11 @@ function resolveKey(): Buffer {
   }
   if (process.env.NODE_ENV === "production") {
     throw new Error(
-      "JOBRADAR_SESSION_SECRET (32자 이상)이 필요합니다. `openssl rand -base64 32`로 생성하세요.",
+      "JOBRADAR_SESSION_SECRET (32+ characters) is required. Generate one with `openssl rand -base64 32`.",
     );
   }
   console.warn(
-    "[jobradar] JOBRADAR_SESSION_SECRET가 없어 임시 키를 사용합니다. 서버를 재시작하면 관리자 세션이 끊깁니다.",
+    "[jobradar] JOBRADAR_SESSION_SECRET is unset, so an ephemeral key is in use. Admin sessions end when the server restarts.",
   );
   return randomBytes(32);
 }

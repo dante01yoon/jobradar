@@ -18,7 +18,20 @@ const CSRF_COOKIE = "jobradar_csrf";
 
 type TokenResponse = { accessToken: string; tokenType: string; expiresAt: string };
 
-export type AuthResult = { ok: true } | { ok: false; message: string };
+/**
+ * Why a sign-in was refused. A reason code rather than a sentence: the wording
+ * belongs to the screen, which knows the reader's language, and `requestFailed`
+ * carries the API's own message because no catalogue can improve on it.
+ */
+export type AuthFailure =
+  | { reason: "unreachable" }
+  | { reason: "requestNotSent" }
+  | { reason: "requestFailed"; message: string }
+  | { reason: "invalidCredentials" }
+  | { reason: "missingRefreshToken" }
+  | { reason: "notAnAdmin" };
+
+export type AuthResult = { ok: true } | ({ ok: false } & AuthFailure);
 
 /**
  * Exchanges credentials for a session.
@@ -40,33 +53,30 @@ export async function loginAdmin(email: string, password: string): Promise<AuthR
   } catch (error) {
     return {
       ok: false,
-      message:
-        error instanceof ApiUnreachableError
-          ? error.message
-          : "로그인 요청을 보내지 못했습니다",
+      reason: error instanceof ApiUnreachableError ? "unreachable" : "requestNotSent",
     };
   }
 
   if (response.status === 401) {
-    return { ok: false, message: "이메일 또는 비밀번호가 올바르지 않습니다" };
+    return { ok: false, reason: "invalidCredentials" };
   }
   if (!response.ok) {
     const error = await toResponseError(response, correlationId);
-    return { ok: false, message: `${error.message} (${error.code})` };
+    return { ok: false, reason: "requestFailed", message: `${error.message} (${error.code})` };
   }
 
   const tokens = (await response.json()) as TokenResponse;
   const refreshToken = readSetCookie(response, REFRESH_COOKIE);
   const csrfToken = readSetCookie(response, CSRF_COOKIE);
   if (refreshToken === null || csrfToken === null) {
-    return { ok: false, message: "로그인 응답에 갱신 토큰이 없습니다" };
+    return { ok: false, reason: "missingRefreshToken" };
   }
 
   const claims = decodeTokenClaims(tokens.accessToken);
   if (claims?.role !== "ADMIN") {
     // Don't leave an unusable refresh family alive on the backend.
     await revokeQuietly(refreshToken, csrfToken);
-    return { ok: false, message: "관리자 권한이 없는 계정입니다" };
+    return { ok: false, reason: "notAnAdmin" };
   }
 
   await writeSession({

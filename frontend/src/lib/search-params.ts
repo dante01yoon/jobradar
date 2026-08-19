@@ -9,11 +9,18 @@ export const MAX_SEARCH_WINDOW = 10_000;
 export const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 export const DEFAULT_PAGE_SIZE = 20;
 
-export const STATUS_OPTIONS = [
-  { value: "OPEN", label: "채용 중" },
-  { value: "CLOSED", label: "마감" },
-  { value: "", label: "전체" },
-] as const;
+/**
+ * The status filter values, in display order. The empty string is "any status",
+ * which the API expresses by omitting the parameter. Labels live in the `Status`
+ * message namespace — `""` reads as `ALL` there, since a key cannot be empty.
+ */
+export const STATUS_OPTIONS = ["OPEN", "CLOSED", ""] as const;
+
+export type StatusOption = (typeof STATUS_OPTIONS)[number];
+
+export function statusLabelKey(status: StatusOption): "OPEN" | "CLOSED" | "ALL" {
+  return status === "" ? "ALL" : status;
+}
 
 function first(params: RawSearchParams, key: string): string | undefined {
   const value = params[key];
@@ -48,7 +55,7 @@ export function parseSearchQuery(params: RawSearchParams): SearchQuery {
   const statusRaw = params["status"];
   const statusValue = Array.isArray(statusRaw) ? statusRaw[0] : statusRaw;
   const status =
-    statusValue !== undefined && STATUS_OPTIONS.some((option) => option.value === statusValue)
+    statusValue !== undefined && STATUS_OPTIONS.some((option) => option === statusValue)
       ? statusValue
       : "OPEN";
 

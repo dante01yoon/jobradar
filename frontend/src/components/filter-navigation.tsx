@@ -34,7 +34,7 @@ export function FilterNavigationProvider({ children }: { children: React.ReactNo
 export function useFilterNavigation(): FilterNavigation {
   const value = useContext(Context);
   if (value === null) {
-    throw new Error("useFilterNavigation은 FilterNavigationProvider 안에서만 사용할 수 있습니다");
+    throw new Error("useFilterNavigation must be used inside a FilterNavigationProvider");
   }
   return value;
 }

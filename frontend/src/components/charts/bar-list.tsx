@@ -1,6 +1,5 @@
 import Link from "next/link";
-
-import { formatNumber } from "@/lib/format";
+import { useFormatter, useTranslations } from "next-intl";
 
 export type BarItem = {
   key: string;
@@ -18,13 +17,12 @@ export type BarItem = {
  * Every bar is directly labelled, which is also the relief the light-mode palette
  * requires, and the card's table twin carries the full, untruncated names.
  */
-export function BarList({ items, unit = "건" }: { items: BarItem[]; unit?: string }) {
+export function BarList({ items }: { items: BarItem[] }) {
+  const t = useTranslations("Charts");
+  const format = useFormatter();
+
   if (items.length === 0) {
-    return (
-      <p className="py-10 text-center text-sm text-ink-muted">
-        집계된 데이터가 없습니다. 수집과 분석 워커가 실행된 뒤 표시됩니다.
-      </p>
-    );
+    return <p className="py-10 text-center text-sm text-ink-muted">{t("barEmpty")}</p>;
   }
 
   const max = Math.max(...items.map((item) => item.value), 1);
@@ -33,6 +31,7 @@ export function BarList({ items, unit = "건" }: { items: BarItem[]; unit?: stri
     <ol className="flex flex-col gap-0.5">
       {items.map((item) => {
         const ratio = item.value / max;
+        const tooltip = t("barTooltip", { label: item.label, value: item.value });
         const row = (
           <>
             <span className="truncate text-sm text-ink" title={item.label}>
@@ -49,7 +48,7 @@ export function BarList({ items, unit = "건" }: { items: BarItem[]; unit?: stri
               />
             </span>
             <span className="text-right text-sm tabular-nums text-ink-secondary">
-              {formatNumber(item.value)}
+              {format.number(item.value)}
             </span>
           </>
         );
@@ -60,18 +59,11 @@ export function BarList({ items, unit = "건" }: { items: BarItem[]; unit?: stri
         return (
           <li key={item.key}>
             {item.href ? (
-              <Link
-                href={item.href}
-                title={`${item.label} · ${formatNumber(item.value)}${unit}`}
-                className={`${className} hover:bg-inset`}
-              >
+              <Link href={item.href} title={tooltip} className={`${className} hover:bg-inset`}>
                 {row}
               </Link>
             ) : (
-              <div
-                title={`${item.label} · ${formatNumber(item.value)}${unit}`}
-                className={className}
-              >
+              <div title={tooltip} className={className}>
                 {row}
               </div>
             )}

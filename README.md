@@ -192,6 +192,8 @@ User and admin APIs require `Authorization: Bearer <accessToken>`. Refresh and l
 
 `frontend/` is the Next.js web client. It serves the public pages (job search, posting detail, hiring analytics) and a `ROLE_ADMIN` console at `/admin` (company and source registration, manual crawls, crawl history, DLQ replay, search reindex). The browser never calls the Spring API directly — the Next server makes every request — and admin tokens travel only in a sealed `httpOnly` cookie.
 
+Every screen is available in Korean and English. There is no locale segment in the URL: the language comes from the `NEXT_LOCALE` cookie set by the header toggle, falling back to `Accept-Language` and then Korean.
+
 ```bash
 cd frontend
 cp .env.example .env.local

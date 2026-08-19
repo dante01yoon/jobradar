@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useActionState, useState } from "react";
 
 import { reindexAction } from "@/app/admin/actions";
@@ -15,6 +16,7 @@ const CONFIRM_WORD = "REINDEX";
  * than a click.
  */
 export function ReindexForm() {
+  const t = useTranslations("Admin.SearchIndex");
   const [state, formAction] = useActionState(reindexAction, IDLE_ACTION);
   const [confirm, setConfirm] = useState("");
 
@@ -22,8 +24,8 @@ export function ReindexForm() {
     <form action={formAction} className="jr-card flex flex-col gap-4 p-4">
       <Field
         id="reindex-confirm"
-        label={`확인을 위해 ${CONFIRM_WORD}를 입력하세요`}
-        hint="중단되어도 이어서 재개할 수 있으며, 완료 전까지 기존 alias가 조회를 계속 처리합니다."
+        label={t("confirmLabel", { word: CONFIRM_WORD })}
+        hint={t("confirmHint")}
       >
         <input
           id="reindex-confirm"
@@ -46,6 +48,7 @@ export function ReindexForm() {
 }
 
 function ReindexSubmit({ disabled }: { disabled: boolean }) {
+  const t = useTranslations("Admin.SearchIndex");
   if (disabled) {
     return (
       <button
@@ -53,13 +56,13 @@ function ReindexSubmit({ disabled }: { disabled: boolean }) {
         disabled
         className="inline-flex h-9 cursor-not-allowed items-center rounded-lg border border-hairline px-3 text-sm font-medium text-ink-muted opacity-60"
       >
-        재색인 실행
+        {t("submit")}
       </button>
     );
   }
   return (
-    <SubmitButton tone="critical" pendingLabel="재색인 중… (완료까지 기다립니다)">
-      재색인 실행
+    <SubmitButton tone="critical" pendingLabel={t("submitPending")}>
+      {t("submit")}
     </SubmitButton>
   );
 }

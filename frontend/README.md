@@ -2,10 +2,10 @@
 
 # JobRadar Web
 
-The Next.js client for the JobRadar backend. It serves the public pages anyone can read (job search, posting detail, hiring analytics) and a `ROLE_ADMIN` operations console at `/admin`.
+The Next.js client for the JobRadar backend. It serves the public pages anyone can read (job search, posting detail, hiring analytics) and a `ROLE_ADMIN` operations console at `/admin`. Every screen is available in Korean and English.
 
 - Next.js 16 App Router · React 19 · TypeScript · Tailwind CSS v4
-- Three runtime dependencies — `next`, `react`, `react-dom`. Charts are hand-drawn SVG, no charting library.
+- Four runtime dependencies — `next`, `react`, `react-dom`, and `next-intl` for i18n. Charts are hand-drawn SVG, no charting library.
 
 ## Architecture
 
@@ -18,7 +18,11 @@ Browser ──▶ Next server (Server Component) ──▶ Spring API :8080
 This keeps the API address, timeouts, and tokens off the client, and sidesteps CORS along with the `Secure` / `SameSite=Strict` refresh-cookie constraints that would otherwise require HTTPS in local development.
 
 ```
+messages/
+  ko.json                  Source catalogue — every UI string
+  en.json                  Must cover the same keys or `npm run typecheck` fails
 src/
+  i18n/                    Locale resolution, request config, named formats
   app/
     (public)/
       page.tsx                 Job search (`/api/v1/job-postings`, degrades to `/api/postings`)
@@ -33,6 +37,26 @@ src/
   lib/api/                     Spring API contracts and the server-only HTTP client
   lib/admin/                   Session sealing and rotation, page guards
 ```
+
+## Languages
+
+Korean and English, with **no locale segment in the URL**. `/postings/12` is the same address in both languages, so every existing link, redirect, and bookmark keeps working, and the `/admin`-scoped session cookie is unaffected.
+
+The locale is resolved per request, in this order:
+
+1. the `NEXT_LOCALE` cookie, written by the language toggle in the header;
+2. the browser's `Accept-Language`, matched on the primary subtag (`en-GB` → `en`);
+3. Korean.
+
+The toggle is a form that posts to a Server Action — Server Components cannot write cookies — so it works with JavaScript disabled. Dates, times, numbers, and relative times go through next-intl's formatter, which is bound to the request's locale; the time zone stays `Asia/Seoul` in both languages because the data is Korean-market data and pinning it keeps the server and client renders identical.
+
+### Adding or changing a string
+
+`messages/ko.json` is the source catalogue. `src/i18n/messages.ts` declares `en` as `satisfies typeof ko`, so a key added to one file and missing from the other is a typecheck failure rather than a key path rendered on screen. Message keys and named date formats are typed too — `t("Search.titel")` does not compile.
+
+Server Components read the full catalogue directly. Client Components read from the `NextIntlClientProvider` in their section layout, which is handed only the namespaces that section renders — a nested provider replaces its parent's messages rather than merging, and shipping the whole catalogue would put the admin console's wording in the public pages' payload. Adding `useTranslations("X")` to a **Client** Component therefore means adding `X` to that section's list in the layout; see `src/i18n/client-messages.ts`.
+
+Untranslated by design: developer- and operator-facing text that never reaches a reader — thrown `Error` messages, `console.warn` output, and the message an `ApiResponseError` carries back from the API.
 
 ## Admin console (`/admin`)
 

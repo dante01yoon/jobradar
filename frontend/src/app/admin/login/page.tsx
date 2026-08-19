@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
 
 import { LoginForm } from "@/components/admin/login-form";
 import { Notice } from "@/components/notice";
@@ -8,7 +10,10 @@ import { sanitizeNextPath } from "@/lib/admin/auth";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "로그인" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("Metadata");
+  return { title: t("adminLogin") };
+}
 
 export default async function AdminLoginPage({
   searchParams,
@@ -22,6 +27,12 @@ export default async function AdminLoginPage({
   );
   const expired = params["reason"] === "expired";
 
+  return <LoginScreen next={next} expired={expired} />;
+}
+
+function LoginScreen({ next, expired }: { next: string; expired: boolean }) {
+  const t = useTranslations("Admin.Login");
+
   return (
     <main
       id="main"
@@ -29,16 +40,19 @@ export default async function AdminLoginPage({
     >
       <header className="flex flex-col gap-1">
         <p className="text-xs font-medium uppercase tracking-wider text-ink-muted">JobRadar</p>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">관리자 로그인</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-ink">{t("heading")}</h1>
         <p className="text-sm text-ink-secondary">
-          <code className="rounded bg-inset px-1 py-0.5 text-xs">ROLE_ADMIN</code> 계정만 콘솔에
-          접근할 수 있습니다.
+          {t.rich("roleNote", {
+            code: (chunks) => (
+              <code className="rounded bg-inset px-1 py-0.5 text-xs">{chunks}</code>
+            ),
+          })}
         </p>
       </header>
 
       {expired ? (
-        <Notice tone="warning" title="세션이 만료되었습니다">
-          <p>갱신 토큰이 만료되었거나 회수되었습니다. 다시 로그인하세요.</p>
+        <Notice tone="warning" title={t("expiredTitle")}>
+          <p>{t("expiredDetail")}</p>
         </Notice>
       ) : null}
 
@@ -46,7 +60,7 @@ export default async function AdminLoginPage({
 
       <p className="text-xs text-ink-muted">
         <Link href="/" className="text-accent underline-offset-4 hover:underline">
-          공개 화면으로 돌아가기
+          {t("backToPublic")}
         </Link>
       </p>
     </main>

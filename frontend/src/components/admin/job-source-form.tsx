@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useActionState, useState } from "react";
 
 import { createJobSourceAction } from "@/app/admin/actions";
@@ -12,17 +13,25 @@ import type { SourceType } from "@/lib/api/types";
  * The source shapes the repository README documents. `BROWSER` is deliberately
  * absent: the enum exists but no adapter implements it, so offering it here would
  * only produce failing crawls.
+ *
+ * `id` doubles as the message key under `Admin.Presets`, so a preset and its
+ * label cannot drift apart.
  */
 const PRESETS: {
-  id: string;
-  label: string;
+  id:
+    | "ashby-openai"
+    | "ashby-linear"
+    | "greenhouse-cloudflare"
+    | "saramin-rss"
+    | "wanted-html"
+    | "jobkorea-html"
+    | "json-fixture";
   sourceType: SourceType;
   externalCompanyKey: string;
   configuration: Record<string, unknown>;
 }[] = [
   {
     id: "ashby-openai",
-    label: "Ashby 공식 API — OpenAI",
     sourceType: "API",
     externalCompanyKey: "openai",
     configuration: {
@@ -34,42 +43,36 @@ const PRESETS: {
   },
   {
     id: "ashby-linear",
-    label: "Ashby 공식 API — Linear",
     sourceType: "API",
     externalCompanyKey: "linear",
     configuration: { provider: "ASHBY", board: "linear" },
   },
   {
     id: "greenhouse-cloudflare",
-    label: "Greenhouse 공식 API — Cloudflare",
     sourceType: "API",
     externalCompanyKey: "cloudflare",
     configuration: { provider: "GREENHOUSE", board: "cloudflare" },
   },
   {
     id: "saramin-rss",
-    label: "사람인 모의 RSS (fixture)",
     sourceType: "RSS",
     externalCompanyKey: "saramin-fixture",
     configuration: { fixture: "fixtures/saramin-jobs.xml" },
   },
   {
     id: "wanted-html",
-    label: "원티드 모의 HTML (fixture)",
     sourceType: "HTML",
     externalCompanyKey: "wanted-fixture",
     configuration: { fixture: "fixtures/wanted-jobs.html" },
   },
   {
     id: "jobkorea-html",
-    label: "잡코리아 모의 HTML (fixture)",
     sourceType: "HTML",
     externalCompanyKey: "jobkorea-fixture",
     configuration: { fixture: "fixtures/jobkorea-jobs.html" },
   },
   {
     id: "json-fixture",
-    label: "결정적 JSON 테스트 (fixture)",
     sourceType: "FIXTURE",
     externalCompanyKey: "openai-fixture",
     configuration: { fixture: "fixtures/openai-jobs.json" },
@@ -79,6 +82,8 @@ const PRESETS: {
 const SOURCE_TYPES: SourceType[] = ["API", "RSS", "HTML", "FIXTURE"];
 
 export function JobSourceForm({ companies }: { companies: CompanyOption[] }) {
+  const t = useTranslations("Admin.JobSources");
+  const presets = useTranslations("Admin.Presets");
   const [state, formAction] = useActionState(createJobSourceAction, IDLE_ACTION);
   // Every field is uncontrolled and remounted together by `fieldsKey`, so a
   // preset fills them in one step and they can never drift out of sync with each
@@ -95,32 +100,30 @@ export function JobSourceForm({ companies }: { companies: CompanyOption[] }) {
 
   if (companies.length === 0) {
     return (
-      <div className="jr-card p-4 text-sm text-ink-secondary">
-        출처를 등록하려면 기업이 먼저 필요합니다. 기업 탭에서 하나 등록하세요.
-      </div>
+      <div className="jr-card p-4 text-sm text-ink-secondary">{t("needsCompany")}</div>
     );
   }
 
   return (
     <form action={formAction} className="jr-card flex flex-col gap-4 p-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field id="source-preset" label="프리셋">
+        <Field id="source-preset" label={t("formPreset")}>
           <select
             id="source-preset"
             defaultValue=""
             onChange={(event) => applyPreset(event.target.value)}
             className="jr-field"
           >
-            <option value="">직접 입력</option>
-            {PRESETS.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.label}
+            <option value="">{t("formPresetManual")}</option>
+            {PRESETS.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {presets(entry.id)}
               </option>
             ))}
           </select>
         </Field>
 
-        <Field id="source-company" label="기업">
+        <Field id="source-company" label={t("formCompany")}>
           <select id="source-company" name="companyId" required className="jr-field">
             {companies.map((company) => (
               <option key={company.id} value={company.id}>
@@ -130,7 +133,7 @@ export function JobSourceForm({ companies }: { companies: CompanyOption[] }) {
           </select>
         </Field>
 
-        <Field id="source-type" label="출처 유형" hint="BROWSER 어댑터는 구현되어 있지 않습니다.">
+        <Field id="source-type" label={t("formType")} hint={t("formTypeHint")}>
           <select
             id="source-type"
             key={fieldsKey}
@@ -146,7 +149,7 @@ export function JobSourceForm({ companies }: { companies: CompanyOption[] }) {
           </select>
         </Field>
 
-        <Field id="source-interval" label="수집 주기 (초)">
+        <Field id="source-interval" label={t("formInterval")}>
           <input
             id="source-interval"
             name="crawlIntervalSeconds"
@@ -160,11 +163,7 @@ export function JobSourceForm({ companies }: { companies: CompanyOption[] }) {
         </Field>
       </div>
 
-      <Field
-        id="source-key"
-        label="외부 식별자"
-        hint="출처 쪽의 board·회사 키. 최대 200자."
-      >
+      <Field id="source-key" label={t("formKey")} hint={t("formKeyHint")}>
         <input
           id="source-key"
           key={fieldsKey}
@@ -173,15 +172,15 @@ export function JobSourceForm({ companies }: { companies: CompanyOption[] }) {
           maxLength={200}
           required
           defaultValue={preset?.externalCompanyKey ?? ""}
-          placeholder="예: cloudflare"
+          placeholder={t("formKeyPlaceholder")}
           className="jr-field"
         />
       </Field>
 
       <Field
         id="source-configuration"
-        label="configuration (JSON)"
-        hint="API는 provider·board, RSS/HTML/FIXTURE는 classpath fixture 경로를 받습니다."
+        label={t("formConfiguration")}
+        hint={t("formConfigurationHint")}
       >
         <textarea
           id="source-configuration"
@@ -198,7 +197,7 @@ export function JobSourceForm({ companies }: { companies: CompanyOption[] }) {
       </Field>
 
       <div className="flex items-center gap-3">
-        <SubmitButton pendingLabel="등록 중…">출처 등록</SubmitButton>
+        <SubmitButton pendingLabel={t("formSubmitPending")}>{t("formSubmit")}</SubmitButton>
         <FormMessage state={state} />
       </div>
     </form>

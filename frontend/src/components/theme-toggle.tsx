@@ -1,16 +1,12 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useSyncExternalStore } from "react";
 
 type Theme = "system" | "light" | "dark";
 
 const STORAGE_KEY = "jobradar-theme";
 const ORDER: Theme[] = ["system", "light", "dark"];
-const LABELS: Record<Theme, string> = {
-  system: "시스템 설정",
-  light: "라이트 모드",
-  dark: "다크 모드",
-};
 
 /**
  * The `<html data-theme>` attribute is the single source of truth — the layout's
@@ -59,15 +55,17 @@ function writeTheme(next: Theme) {
 
 export function ThemeToggle() {
   const theme = useSyncExternalStore(subscribe, readTheme, serverTheme);
+  const t = useTranslations("Theme");
+  const mode = t(theme);
 
   return (
     <button
       type="button"
       onClick={() => writeTheme(ORDER[(ORDER.indexOf(theme) + 1) % ORDER.length] ?? "system")}
-      title={`테마: ${LABELS[theme]}`}
+      title={t("title", { mode })}
       className="flex size-9 items-center justify-center rounded-lg border border-hairline text-ink-secondary transition-colors hover:bg-inset hover:text-ink"
     >
-      <span className="sr-only">테마 전환 (현재: {LABELS[theme]})</span>
+      <span className="sr-only">{t("toggle", { mode })}</span>
       {theme === "dark" ? <MoonIcon /> : theme === "light" ? <SunIcon /> : <SystemIcon />}
     </button>
   );

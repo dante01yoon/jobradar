@@ -2,21 +2,23 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 
 const ITEMS = [
-  { href: "/admin", label: "대시보드" },
-  { href: "/admin/companies", label: "기업" },
-  { href: "/admin/job-sources", label: "출처" },
-  { href: "/admin/crawl-runs", label: "수집 이력" },
-  { href: "/admin/dead-letters", label: "DLQ" },
-  { href: "/admin/search", label: "검색 색인" },
-];
+  { href: "/admin", labelKey: "dashboard" },
+  { href: "/admin/companies", labelKey: "companies" },
+  { href: "/admin/job-sources", labelKey: "jobSources" },
+  { href: "/admin/crawl-runs", labelKey: "crawlRuns" },
+  { href: "/admin/dead-letters", labelKey: "deadLetters" },
+  { href: "/admin/search", labelKey: "searchIndex" },
+] as const;
 
 export function AdminNav() {
+  const t = useTranslations("Admin.Nav");
   const pathname = usePathname();
 
   return (
-    <nav aria-label="관리자 메뉴" className="-mb-px flex gap-1 overflow-x-auto">
+    <nav aria-label={t("label")} className="-mb-px flex gap-1 overflow-x-auto">
       {ITEMS.map((item) => {
         const active = item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
         return (
@@ -30,7 +32,7 @@ export function AdminNav() {
                 : "border-transparent text-ink-secondary hover:text-ink"
             }`}
           >
-            {item.label}
+            {t(item.labelKey)}
           </Link>
         );
       })}

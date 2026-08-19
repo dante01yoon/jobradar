@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 
 import {
   AdminAuthError,
@@ -11,9 +12,15 @@ import {
   replayDeadLetter,
   requestCrawl,
 } from "@/lib/api/admin";
-import { ApiResponseError, ApiUnreachableError } from "@/lib/api/http";
+import { API_BASE_URL, ApiResponseError, ApiUnreachableError } from "@/lib/api/http";
 import type { SourceType } from "@/lib/api/types";
-import { ensureFreshSession, loginAdmin, logoutAdmin, sanitizeNextPath } from "@/lib/admin/auth";
+import {
+  ensureFreshSession,
+  loginAdmin,
+  logoutAdmin,
+  sanitizeNextPath,
+  type AuthFailure,
+} from "@/lib/admin/auth";
 import { actionError, actionSuccess, type ActionState } from "@/lib/admin/action-state";
 
 const SOURCE_TYPES: SourceType[] = ["FIXTURE", "API", "RSS", "HTML", "BROWSER"];
@@ -22,15 +29,16 @@ export async function loginAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const t = await getTranslations("Admin.Actions");
   const email = text(formData, "email");
   const password = text(formData, "password");
   if (email === "" || password === "") {
-    return actionError("이메일과 비밀번호를 입력하세요");
+    return actionError(t("credentialsRequired"));
   }
 
   const result = await loginAdmin(email, password);
   if (!result.ok) {
-    return actionError(result.message);
+    return actionError(await describeAuthFailure(result));
   }
   // Outside the try/catch: redirect() signals by throwing.
   redirect(sanitizeNextPath(text(formData, "next") || null));
@@ -45,23 +53,24 @@ export async function createCompanyAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const t = await getTranslations("Admin.Actions");
   const name = text(formData, "name");
   if (name === "") {
-    return actionError("기업 이름을 입력하세요");
+    return actionError(t("companyNameRequired"));
   }
   if (name.length > 200) {
-    return actionError("기업 이름은 200자를 넘을 수 없습니다");
+    return actionError(t("companyNameTooLong"));
   }
 
   const session = await ensureFreshSession();
   if (session === null) {
-    return actionError("세션이 만료되었습니다. 다시 로그인하세요.");
+    return actionError(t("sessionExpired"));
   }
   try {
     const company = await createCompany(session, name);
     revalidatePath("/admin/companies");
     revalidatePath("/admin");
-    return actionSuccess(`기업 #${company.id} ${company.name} 등록됨`);
+    return actionSuccess(t("companyCreated", { id: company.id, name: company.name }));
   } catch (error) {
     return describe(error);
   }
@@ -71,24 +80,25 @@ export async function createJobSourceAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const t = await getTranslations("Admin.Actions");
   const companyId = Number(text(formData, "companyId"));
   if (!Number.isInteger(companyId) || companyId < 1) {
-    return actionError("기업을 선택하세요");
+    return actionError(t("companyRequired"));
   }
 
   const sourceType = text(formData, "sourceType") as SourceType;
   if (!SOURCE_TYPES.includes(sourceType)) {
-    return actionError("출처 유형이 올바르지 않습니다");
+    return actionError(t("invalidSourceType"));
   }
 
   const externalCompanyKey = text(formData, "externalCompanyKey");
   if (externalCompanyKey === "" || externalCompanyKey.length > 200) {
-    return actionError("외부 식별자는 1~200자여야 합니다");
+    return actionError(t("invalidExternalKey"));
   }
 
   const crawlIntervalSeconds = Number(text(formData, "crawlIntervalSeconds"));
   if (!Number.isInteger(crawlIntervalSeconds) || crawlIntervalSeconds < 1) {
-    return actionError("수집 주기는 1초 이상의 정수여야 합니다");
+    return actionError(t("invalidInterval"));
   }
 
   // Parsed here so a typo returns a form error instead of a backend 400.
@@ -96,16 +106,16 @@ export async function createJobSourceAction(
   try {
     const parsed: unknown = JSON.parse(text(formData, "configuration") || "{}");
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return actionError("configuration은 JSON 객체여야 합니다");
+      return actionError(t("configurationNotObject"));
     }
     configuration = parsed as Record<string, unknown>;
   } catch {
-    return actionError("configuration JSON을 해석할 수 없습니다");
+    return actionError(t("configurationNotJson"));
   }
 
   const session = await ensureFreshSession();
   if (session === null) {
-    return actionError("세션이 만료되었습니다. 다시 로그인하세요.");
+    return actionError(t("sessionExpired"));
   }
   try {
     const source = await createJobSource(session, {
@@ -117,7 +127,7 @@ export async function createJobSourceAction(
     });
     revalidatePath("/admin/job-sources");
     revalidatePath("/admin");
-    return actionSuccess(`출처 #${source.id} (${source.sourceType}) 등록됨`);
+    return actionSuccess(t("sourceCreated", { id: source.id, type: source.sourceType }));
   } catch (error) {
     return describe(error);
   }
@@ -127,23 +137,22 @@ export async function requestCrawlAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const t = await getTranslations("Admin.Actions");
   const sourceId = Number(text(formData, "sourceId"));
   if (!Number.isInteger(sourceId) || sourceId < 1) {
-    return actionError("출처 ID가 올바르지 않습니다");
+    return actionError(t("invalidSourceId"));
   }
 
   const session = await ensureFreshSession();
   if (session === null) {
-    return actionError("세션이 만료되었습니다. 다시 로그인하세요.");
+    return actionError(t("sessionExpired"));
   }
   try {
     const run = await requestCrawl(session, sourceId);
     revalidatePath("/admin/crawl-runs");
     revalidatePath("/admin/job-sources");
     revalidatePath("/admin");
-    return actionSuccess(
-      `수집 요청됨 · run #${run.id}, generation ${run.generation}. 결과는 수집 이력에서 확인하세요.`,
-    );
+    return actionSuccess(t("crawlRequested", { id: run.id, generation: run.generation }));
   } catch (error) {
     return describe(error);
   }
@@ -153,20 +162,21 @@ export async function replayDeadLetterAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const t = await getTranslations("Admin.Actions");
   const id = Number(text(formData, "id"));
   if (!Number.isInteger(id) || id < 1) {
-    return actionError("DLQ 항목 ID가 올바르지 않습니다");
+    return actionError(t("invalidDeadLetterId"));
   }
 
   const session = await ensureFreshSession();
   if (session === null) {
-    return actionError("세션이 만료되었습니다. 다시 로그인하세요.");
+    return actionError(t("sessionExpired"));
   }
   try {
     const event = await replayDeadLetter(session, id);
     revalidatePath("/admin/dead-letters");
     revalidatePath("/admin");
-    return actionSuccess(`#${event.id} 재처리 완료 (${event.originalTopic})`);
+    return actionSuccess(t("deadLetterReplayed", { id: event.id, topic: event.originalTopic }));
   } catch (error) {
     return describe(error);
   }
@@ -176,21 +186,22 @@ export async function reindexAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const t = await getTranslations("Admin.Actions");
   // Typed confirmation: the swap rebuilds the whole index and cannot be undone
   // by a button, so it must not be a single misclick.
   if (text(formData, "confirm") !== "REINDEX") {
-    return actionError("확인란에 REINDEX를 정확히 입력하세요");
+    return actionError(t("confirmReindex"));
   }
 
   const session = await ensureFreshSession();
   if (session === null) {
-    return actionError("세션이 만료되었습니다. 다시 로그인하세요.");
+    return actionError(t("sessionExpired"));
   }
   try {
     const result = await reindexSearch(session);
     revalidatePath("/admin/search");
     return actionSuccess(
-      `재색인 완료 · 대상 인덱스 ${result.targetIndex}, 색인된 공고 ${result.indexedPostings.toLocaleString("ko-KR")}건`,
+      t("reindexed", { index: result.targetIndex, count: result.indexedPostings }),
     );
   } catch (error) {
     return describe(error);
@@ -202,15 +213,39 @@ function text(formData: FormData, key: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function describe(error: unknown): ActionState {
+async function describeAuthFailure(failure: AuthFailure): Promise<string> {
+  if (failure.reason === "requestFailed") {
+    return failure.message;
+  }
+  if (failure.reason === "unreachable") {
+    const errors = await getTranslations("Errors");
+    return errors("unreachableMessage", { baseUrl: API_BASE_URL });
+  }
+  const t = await getTranslations("Admin.Actions");
+  return failure.reason === "requestNotSent" ? t("loginFailed") : t(failure.reason);
+}
+
+async function describe(error: unknown): Promise<ActionState> {
+  const t = await getTranslations("Admin.Actions");
   if (error instanceof AdminAuthError) {
-    return actionError(`${error.message} (HTTP ${error.status})`);
+    const errors = await getTranslations("Errors");
+    const message =
+      error.status === 403 ? errors("forbiddenTitle") : errors("sessionExpiredTitle");
+    return actionError(t("authError", { message, status: error.status }));
   }
   if (error instanceof ApiUnreachableError) {
-    return actionError(error.message);
+    const errors = await getTranslations("Errors");
+    return actionError(errors("unreachableMessage", { baseUrl: API_BASE_URL }));
   }
   if (error instanceof ApiResponseError) {
-    return actionError(`${error.message} (${error.code}, correlation ${error.correlationId})`);
+    const errors = await getTranslations("Errors");
+    return actionError(
+      t("responseError", {
+        message: error.message.trim() === "" ? errors("requestFailedFallback") : error.message,
+        code: error.code,
+        correlationId: error.correlationId ?? "—",
+      }),
+    );
   }
-  return actionError(error instanceof Error ? error.message : "알 수 없는 오류가 발생했습니다");
+  return actionError(error instanceof Error ? error.message : t("unknownError"));
 }
